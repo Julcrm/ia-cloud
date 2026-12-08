@@ -1,9 +1,11 @@
 # PR automatiques de mise à jour. Complète Trivy (qui bloque le build sur les CVE de
 # l'image) : Dependabot propose les bumps, Trivy reste le portail de sécurité.
+# PR vers dev (gitflow) : un bump mergé dans main partirait directement en prod.
 version: 2
 updates:
   - package-ecosystem: "uv" # pyproject.toml + uv.lock
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "weekly"
     # dagster et dagster-postgres sont épinglés en version exacte et couplés
@@ -16,10 +18,12 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "weekly"
 
   - package-ecosystem: "docker" # image de base du Dockerfile (apt, zlib1g...)
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: "weekly"
