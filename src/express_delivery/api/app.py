@@ -4,6 +4,7 @@ Lancement depuis la racine du projet :
     uv run uvicorn express_delivery.api.app:app
 """
 
+import logging
 import secrets
 import time
 import uuid
@@ -13,6 +14,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from opentelemetry import trace
 
 from express_delivery.abstractions.model_repository import ModelRepository
 from express_delivery.api.schemas import (
@@ -30,6 +32,9 @@ from express_delivery.domain.prediction import OrderEligibilityPredictor
 from express_delivery.infrastructure.ducklake.ducklake_order_store import DuckLakeOrderStore
 from express_delivery.infrastructure.ducklake.ducklake_orders_source import latest_erp_orders
 from express_delivery.infrastructure.model_repository_factory import build_model_repository
+
+logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 
 class ApiError(Exception):
@@ -51,14 +56,18 @@ def try_or_none(build):
     try:
         return build()
     except Exception as error:
-        print(f"Démarrage dégradé : {type(error).__name__}: {error}")
+        logger.warning("Démarrage dégradé : %s: %s", type(error).__name__, error)
         return None
 
 
 def predict(order_data, model, model_version=None):
-    start = time.perf_counter()
-    result = OrderEligibilityPredictor.predict_order_eligibility(order_data, model)
-    latency_ms = (time.perf_counter() - start) * 1000
+    with tracer.start_as_current_span("predict") as span:
+        span.set_attribute("order_id", order_data["order_id"])
+        start = time.perf_counter()
+        result = OrderEligibilityPredictor.predict_order_eligibility(order_data, model)
+        latency_ms = (time.perf_counter() - start) * 1000
+        span.set_attribute("model_version", model_version or result["model_version"])
+        span.set_attribute("decision", result["decision"])
 
     return Prediction(
         order_id=order_data["order_id"],
@@ -75,10 +84,15 @@ def predict(order_data, model, model_version=None):
 def predict_in_background(order_data, model, model_version=None):
     """Prédiction asynchrone d'une commande collectée. Stockage : séance 5."""
     if model is None:
-        print(f"Commande {order_data['order_id']} non prédite : aucun modèle chargé.")
+        logger.warning("Commande %s non prédite : aucun modèle chargé.", order_data["order_id"])
         return
     prediction = predict(order_data, model, model_version)
-    print(f"Prédiction asynchrone : {prediction.model_dump_json()}")
+    logger.info(
+        "Prédiction asynchrone : commande %s, décision %s, modèle %s.",
+        prediction.order_id,
+        prediction.decision,
+        prediction.model_version,
+    )
 
 
 def is_valid_api_key(received, api_key):
@@ -120,12 +134,14 @@ def refresh_model(app):
     version = try_or_none(app.state.model_repository.current_version)
     if version is None or version == app.state.model_version:
         return
-    model = try_or_none(app.state.model_repository.load)
-    if model is None:
-        return
-    app.state.model = model
-    app.state.model_card = try_or_none(app.state.model_repository.load_model_card)
-    app.state.model_version = version
+    with tracer.start_as_current_span("model.reload", attributes={"model_version": version}):
+        model = try_or_none(app.state.model_repository.load)
+        if model is None:
+            return
+        app.state.model = model
+        app.state.model_card = try_or_none(app.state.model_repository.load_model_card)
+        app.state.model_version = version
+    logger.info("Modèle rechargé : version %s.", version)
 
 
 @router.get(
@@ -190,7 +206,11 @@ def create_order(
         )
 
     order_data = with_order_id(order)
-    order_store.add(order_data)
+    with tracer.start_as_current_span(
+        "ducklake.add_order", attributes={"order_id": order_data["order_id"]}
+    ):
+        order_store.add(order_data)
+    logger.info("Commande reçue : %s.", order_data["order_id"])
     state = request.app.state
     background_tasks.add_task(predict_in_background, order_data, state.model, state.model_version)
 
@@ -290,6 +310,9 @@ def create_app(
         version=MODEL_VERSION,
         description="API de prédiction d'éligibilité à la livraison express.",
         lifespan=lifespan,
+        # Traces exportées par opentelemetry-instrument (ADR-0009) : sans ça, FastAPI ajoute
+        # son propre exporteur et chaque span part en double.
+        telemetry={"auto_configure": False},
     )
     app.state.api_key = api_key
     app.state.read_erp_orders = read_erp_orders
@@ -320,6 +343,11 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, error: Exception):
+        # Enregistrée sur le span de la requête : elle devient une Issue dans Traceway.
+        span = trace.get_current_span()
+        span.record_exception(error)
+        span.set_status(trace.Status(trace.StatusCode.ERROR, type(error).__name__))
+        logger.exception("Erreur interne sur %s.", request.url.path)
         return error_response(500, "internal_error", "Erreur interne.")
 
     return app

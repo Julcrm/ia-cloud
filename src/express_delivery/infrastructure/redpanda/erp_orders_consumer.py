@@ -12,6 +12,8 @@ import signal
 import time
 
 from confluent_kafka import Consumer
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 
 from express_delivery.config import ERP_ORDERS_TOPIC, KAFKA_BOOTSTRAP_SERVERS
 from express_delivery.infrastructure.ducklake.ducklake_erp_order_store import (
@@ -20,6 +22,7 @@ from express_delivery.infrastructure.ducklake.ducklake_erp_order_store import (
 )
 
 logger = logging.getLogger("erp_ducklake_sink")
+tracer = trace.get_tracer(__name__)
 
 
 def decode(value):
@@ -53,14 +56,17 @@ def run(store, consumer, idle_limit=0.0):
                 logger.info("Aucun message depuis %.0f s : arrêt.", idle_limit)
                 return
             continue
-        orders = [decode(message.value()) for message in messages]
-        valid = [order for order in orders if order is not None]
-        if len(valid) < len(orders):
-            # Ignoré plutôt que bloquant : sinon il ferait planter le consumer en boucle.
-            logger.error("%d messages invalides ignorés.", len(orders) - len(valid))
-        inserted = store.add_many(valid) if valid else 0
-        consumer.commit(asynchronous=False)
-        logger.info("%d messages lus, %d nouvelles commandes.", len(messages), inserted)
+        # Un lot non vide = une tâche Traceway (span CONSUMER au nom stable).
+        with tracer.start_as_current_span("erp-orders-batch", kind=SpanKind.CONSUMER) as span:
+            orders = [decode(message.value()) for message in messages]
+            valid = [order for order in orders if order is not None]
+            if len(valid) < len(orders):
+                # Ignoré plutôt que bloquant : sinon il ferait planter le consumer en boucle.
+                logger.error("%d messages invalides ignorés.", len(orders) - len(valid))
+            inserted = store.add_many(valid) if valid else 0
+            consumer.commit(asynchronous=False)
+            span.set_attributes({"messages": len(messages), "inserted": inserted})
+            logger.info("%d messages lus, %d nouvelles commandes.", len(messages), inserted)
         last_activity = time.monotonic()
 
 

@@ -1,5 +1,8 @@
 """Orchestration : un pipeline par commande de main.py."""
 
+import logging
+
+from opentelemetry import trace
 from sklearn.metrics import f1_score
 
 from express_delivery.abstractions.model_repository import ModelRepository
@@ -15,6 +18,9 @@ from express_delivery.domain.training import (
     ModelEvaluator,
     ModelPipelineFactory,
 )
+
+logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 
 class TrainingPipeline:
@@ -35,23 +41,27 @@ class TrainingPipeline:
         self.model_card_builder = ModelCardBuilder()
 
     def run(self):
-        orders = self.orders_source.load()
+        # Une étape = un span (ADR-0009) ; sans exporteur configuré, ils ne font rien.
+        with tracer.start_as_current_span("load_orders") as span:
+            orders = self.orders_source.load()
+            span.set_attribute("rows", len(orders))
 
         orders_clean = DataCleaner.clean_orders_data(orders)
 
-        print(f"Nombre de lignes avant nettoyage : {len(orders)}")
-        print(f"Nombre de lignes après nettoyage : {len(orders_clean)}")
+        logger.info(f"Nombre de lignes avant nettoyage : {len(orders)}")
+        logger.info(f"Nombre de lignes après nettoyage : {len(orders_clean)}")
 
         DataValidator.validate_dataset(orders_clean)
-        print("Les données nettoyées sont valides.")
+        logger.info("Les données nettoyées sont valides.")
 
         X, y = self.feature_selector.select(orders_clean)
         X_train, X_test, y_train, y_test = self.feature_selector.split(X, y)
 
         model_pipeline = self.model_factory.create()
-        metrics, run_id, y_pred = self.model_trainer.train(
-            model_pipeline, X_train, X_test, y_train, y_test
-        )
+        with tracer.start_as_current_span("train", attributes={"training_rows": len(X_train)}):
+            metrics, run_id, y_pred = self.model_trainer.train(
+                model_pipeline, X_train, X_test, y_train, y_test
+            )
 
         self.evaluator.print_metrics(metrics)
         self.evaluator.print_report(y_test, y_pred)
@@ -62,14 +72,19 @@ class TrainingPipeline:
 
         # Garde-fou : on ne remplace pas le modèle en service par un moins bon, comparés
         # sur le même jeu de test (des F1 calculés sur des données différentes ne se comparent pas).
-        served_f1 = self.served_model_f1(X_test, y_test)
+        with tracer.start_as_current_span("evaluate_served_model"):
+            served_f1 = self.served_model_f1(X_test, y_test)
         published = served_f1 is None or metrics["f1_score"] >= served_f1
         model_card["promotion"] = {"published": published, "served_model_f1": served_f1}
+        trace.get_current_span().set_attributes(
+            {"f1_score": metrics["f1_score"], "published": published}
+        )
 
         if published:
-            self.model_repository.save(model_pipeline, metrics, model_card)
+            with tracer.start_as_current_span("publish"):
+                self.model_repository.save(model_pipeline, metrics, model_card)
         else:
-            print(
+            logger.warning(
                 f"Modèle non publié : F1 {metrics['f1_score']:.4f} < {served_f1:.4f} "
                 "(modèle en service, même jeu de test). Le modèle en service est conservé."
             )
@@ -81,7 +96,7 @@ class TrainingPipeline:
         try:
             served_model = self.model_repository.load()
         except Exception as error:  # premier entraînement, variables changées... : on publie
-            print(f"Pas de modèle en service à comparer ({error}).")
+            logger.info(f"Pas de modèle en service à comparer ({error}).")
             return None
         return f1_score(y_test, served_model.predict(X_test), zero_division=0)
 
