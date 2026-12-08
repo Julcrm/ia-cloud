@@ -4,7 +4,11 @@ import pandas as pd
 
 from express_delivery.domain.data_quality import DataCleaner, DataValidator
 from express_delivery.infrastructure.ducklake.ducklake_erp_order_store import DuckLakeErpOrderStore
-from express_delivery.infrastructure.ducklake.ducklake_orders_source import DuckLakeOrdersSource
+from express_delivery.infrastructure.ducklake.ducklake_order_store import connect_lake
+from express_delivery.infrastructure.ducklake.ducklake_orders_source import (
+    DuckLakeOrdersSource,
+    latest_erp_orders,
+)
 
 
 def erp_order(order_id, weekend, preparation_time_min):
@@ -68,3 +72,19 @@ def test_snapshot_pins_the_training_data(tmp_path):
     # Rejouer l'entraînement sur l'ancien snapshot redonne exactement ses données.
     replay = DuckLakeOrdersSource(snapshot, *lake).load()
     assert replay["order_id"].tolist() == ["ERP-00000001", "ERP-00000002"]
+
+
+def test_latest_erp_orders_for_the_api(tmp_path):
+    lake = (f"ducklake:{tmp_path}/catalog.ducklake", f"{tmp_path}/lake/")
+    write(lake, [erp_order(f"ERP-0000000{i}", 1, 20.0) for i in (3, 1)])
+    write(lake, [erp_order("ERP-00000002", None, None)])
+
+    orders = latest_erp_orders(2, lambda: connect_lake(*lake))
+
+    # Les 2 plus récentes, de la plus ancienne à la plus récente.
+    assert [o["order_id"] for o in orders] == ["ERP-00000002", "ERP-00000003"]
+    assert orders[0]["preparation_time_min"] is None  # NaN -> null
+    assert orders[0]["weekend"] == 1  # déduit du jour de la semaine
+    assert orders[1]["weather"] == "pluie"
+    assert orders[1]["order_date"] == "2016-01-02"
+    assert "express_eligible" not in orders[1]  # la cible simulée ne sort pas

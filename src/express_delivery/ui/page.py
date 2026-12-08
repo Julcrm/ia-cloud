@@ -90,7 +90,7 @@ function el(tag, attrs = {}, ...children) {
 
 async function poll() {
   try {
-    const response = await fetch("api/orders?limit=50");
+    const response = await fetch("api/orders");
     if (!response.ok) throw new Error(response.status);
     const known = new Set(orders.map(o => o.order_id));
     const fresh = (await response.json()).filter(o => !known.has(o.order_id));

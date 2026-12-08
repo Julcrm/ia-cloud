@@ -1,6 +1,6 @@
 """Schémas de l'API, repris de components/schemas dans openapi.yml."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,6 +32,25 @@ class OrderFeatures(BaseModel):
     weather: Weather
     delivery_zone: DeliveryZone
     customer_type: CustomerType
+
+
+class ErpOrder(BaseModel):
+    """Commande de l'ERP dans le vocabulaire du modèle ; nulls possibles sur l'historique."""
+
+    order_id: str = Field(examples=["ERP-00018100"])
+    order_date: date | None = None
+    hour: int
+    day_of_week: int
+    weekend: int | None = None
+    distance_km: float
+    order_value_eur: float
+    weight_kg: float
+    stock_available: int
+    preparation_time_min: float | None = None
+    carrier_capacity: float
+    weather: str | None = None
+    delivery_zone: str | None = None
+    customer_type: str | None = None
 
 
 class OrderAccepted(BaseModel):

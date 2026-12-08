@@ -117,3 +117,25 @@ def test_model_hot_reloads_when_current_version_changes():
         # La prédiction indique le dossier exact du modèle qui l'a produite.
         prediction = client.post("/v1/predictions", json=ORDER).json()
         assert prediction["model_version"] == "1.0.0-20261120T134920Z"
+
+
+ERP_ORDER = {**ORDER, "order_id": "ERP-00018100", "order_date": "2030-09-19"}
+
+
+def test_erp_orders_are_listed_with_api_key():
+    asked = []
+
+    def read_erp_orders(limit):
+        asked.append(limit)
+        return [ERP_ORDER]
+
+    app = create_app(lambda: None, InMemoryModelRepository(None, None), API_KEY, read_erp_orders)
+    with TestClient(app, headers={"X-API-Key": API_KEY}) as client:
+        response = client.get("/v1/erp-orders?limit=10")
+        assert client.get("/v1/erp-orders?limit=500").status_code == 422
+        assert client.get("/v1/erp-orders", headers={"X-API-Key": "mauvaise"}).status_code == 401
+
+    assert response.status_code == 200
+    assert response.json()[0]["order_id"] == "ERP-00018100"
+    assert response.json()[0]["order_date"] == "2030-09-19"
+    assert asked == [10]
