@@ -10,12 +10,13 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI, Request
+from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from express_delivery.abstractions.model_repository import ModelRepository
 from express_delivery.api.schemas import (
+    ErpOrder,
     Error,
     HealthStatus,
     ModelCard,
@@ -27,6 +28,7 @@ from express_delivery.api.schemas import (
 from express_delivery.config import API_KEY, MODEL_VERSION, PROJECT_NAME
 from express_delivery.domain.prediction import OrderEligibilityPredictor
 from express_delivery.infrastructure.ducklake.ducklake_order_store import DuckLakeOrderStore
+from express_delivery.infrastructure.ducklake.ducklake_orders_source import latest_erp_orders
 from express_delivery.infrastructure.model_repository_factory import build_model_repository
 
 
@@ -252,7 +254,27 @@ def get_model_card(request: Request) -> ModelCard:
     return ModelCard(**model_card)
 
 
-def create_app(build_order_store, model_repository: ModelRepository, api_key) -> FastAPI:
+@router.get(
+    "/v1/erp-orders",
+    tags=["erp"],
+    operation_id="listErpOrders",
+    summary="Dernières commandes reçues de l'ERP",
+    description=(
+        "Commandes de l'ERP copiées dans DuckLake, de la plus ancienne à la plus récente, dans le\n"
+        "vocabulaire du modèle. La cible simulée n'est pas renvoyée."
+    ),
+    responses={422: {"model": Error, "description": "Paramètre invalide"}},
+)
+def list_erp_orders(request: Request, limit: int = Query(50, ge=1, le=200)) -> list[ErpOrder]:
+    return request.app.state.read_erp_orders(limit)
+
+
+def create_app(
+    build_order_store,
+    model_repository: ModelRepository,
+    api_key,
+    read_erp_orders=latest_erp_orders,
+) -> FastAPI:
     """Seul endroit de l'API qui choisit les implémentations concrètes."""
 
     @asynccontextmanager
@@ -270,6 +292,7 @@ def create_app(build_order_store, model_repository: ModelRepository, api_key) ->
         lifespan=lifespan,
     )
     app.state.api_key = api_key
+    app.state.read_erp_orders = read_erp_orders
     app.state.model_repository = model_repository
     app.include_router(router)
 

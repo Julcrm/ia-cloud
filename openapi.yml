@@ -29,6 +29,8 @@ tags:
     description: Métadonnées du modèle en service (séance 3)
   - name: metrics
     description: Métriques d'observabilité (séance 7)
+  - name: erp
+    description: Commandes reçues de l'ERP (ajout au contrat, pour l'IHM)
 
 paths:
   /health:
@@ -234,6 +236,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelCard"
+
+  /v1/erp-orders:
+    get:
+      tags: [erp]
+      operationId: listErpOrders
+      summary: Dernières commandes reçues de l'ERP
+      description: |
+        Commandes de l'ERP copiées dans DuckLake, de la plus ancienne à la plus récente, dans le
+        vocabulaire du modèle. La cible simulée n'est pas renvoyée.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Dernières commandes de l'ERP
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ErpOrder"
+        "422":
+          description: Paramètre invalide
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /metrics:
     get:
@@ -514,6 +549,28 @@ components:
             order_store: reachable
         version:
           type: string
+
+    ErpOrder:
+      type: object
+      description: |
+        Commande de l'ERP traduite dans le vocabulaire du modèle. Les champs peuvent être nuls
+        pour les commandes anciennes (avant les migrations de l'ERP).
+      required: [order_id, hour, day_of_week, distance_km, order_value_eur, weight_kg, stock_available, carrier_capacity]
+      properties:
+        order_id: { type: string, example: ERP-00018100 }
+        order_date: { type: [string, "null"], format: date }
+        hour: { type: integer }
+        day_of_week: { type: integer }
+        weekend: { type: [integer, "null"] }
+        distance_km: { type: number }
+        order_value_eur: { type: number }
+        weight_kg: { type: number }
+        stock_available: { type: integer }
+        preparation_time_min: { type: [number, "null"] }
+        carrier_capacity: { type: number }
+        weather: { type: [string, "null"] }
+        delivery_zone: { type: [string, "null"] }
+        customer_type: { type: [string, "null"] }
 
     Error:
       type: object
