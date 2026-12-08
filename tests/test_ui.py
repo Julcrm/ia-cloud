@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from test_api import ORDER
 
-from express_delivery.ui.app import create_app
+from express_delivery.ui.app import Api, Simulator, create_app
 
 ERP_ORDERS = [{**ORDER, "order_id": f"ERP-0000000{i}", "order_date": "2030-09-19"} for i in (1, 2)]
 
@@ -70,3 +70,44 @@ def test_page_is_served_with_a_strict_csp():
     assert "Suivant" in response.text
     assert "script-src 'sha256-" in response.headers["Content-Security-Policy"]
     assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+@pytest.mark.parametrize(("url", "key"), [("api-erp", "k"), ("http://api-erp:8000", "")])
+def test_misconfigured_api_fails_at_startup(url, key):
+    with pytest.raises(ValueError):
+        Api(url, key)
+
+
+class FakeSimulator:
+    def __init__(self, start_code=202):
+        self.calls = []
+        self.start_code = start_code
+
+    def runs(self, method="GET"):
+        self.calls.append(method)
+        if method == "POST":
+            return self.start_code, {"running": self.start_code == 202, "message": "…"}
+        return 200, {"running": False, "produced": 0, "orders": 50, "retry_after_seconds": 0}
+
+
+def test_demo_is_hidden_when_the_simulator_is_not_configured():
+    client = TestClient(create_app(FakeApi()))
+
+    assert client.get("/api/demo").status_code == 404
+    assert client.post("/api/demo", headers={"X-Demo": "1"}).status_code == 404
+
+
+def test_demo_start_requires_the_custom_header_and_relays_limits():
+    simulator = FakeSimulator(start_code=429)
+    client = TestClient(create_app(FakeApi(), simulator))
+
+    assert client.post("/api/demo").status_code == 403  # pas lancée depuis une page tierce
+    assert simulator.calls == []
+    assert client.post("/api/demo", headers={"X-Demo": "1"}).status_code == 429
+    assert client.get("/api/demo").json()["orders"] == 50
+    assert simulator.calls == ["POST", "GET"]
+
+
+def test_misconfigured_simulator_fails_at_startup():
+    with pytest.raises(ValueError):
+        Simulator("erp-simulator:8080", "jeton")

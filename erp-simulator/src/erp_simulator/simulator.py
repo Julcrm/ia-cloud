@@ -7,6 +7,7 @@ import time
 from datetime import date, timedelta
 
 from config import SimulationConfig
+from demo import DemoRunner, serve
 from generator import OrderGenerator
 from storage import OrderCounter, OrderWriter, SequenceSource
 
@@ -33,7 +34,10 @@ class ErpSimulator:
                 self._write_history()
             else:
                 self.logger.info("Historique déjà écrit (dernière commande ERP-%08d).", last)
-            self._write_live_stream(last)
+            if self.config.demo_token:
+                self._serve_demos(last)
+            else:
+                self._write_live_stream(last)
         finally:
             self.writer.close()
             self.logger.info("Connexion fermée.")
@@ -54,6 +58,20 @@ class ErpSimulator:
         if isinstance(self.writer, OrderCounter):
             count = self.writer.count_from(date(2023, 1, 1), self.config.today)
             self.logger.info("%d commandes présentes depuis 2023.", count)
+
+    def _serve_demos(self, last: int) -> None:
+        history = self.config.postgres_old_history_orders + self.config.recent_history_orders
+        runner = DemoRunner(
+            self.writer,
+            max(history, last) + 1,
+            self.logger,
+            orders=self.config.demo_orders,
+            cooldown_seconds=self.config.demo_cooldown_seconds,
+            daily_limit=self.config.demo_daily_limit,
+            batch_size=self.config.batch_size,
+            interval_seconds=self.config.interval_seconds,
+        )
+        serve(runner, self.config.demo_token, self.config.control_port, self.logger)
 
     def _write_live_stream(self, last: int) -> None:
         minimum_sequence = (
