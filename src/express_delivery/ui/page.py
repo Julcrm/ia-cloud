@@ -123,6 +123,8 @@ const GROUPS = [
 ];
 const orders = [];
 const predictions = {};   // order_id -> prédiction de l'API, ou {error}
+const pending = {};       // order_id -> appel en cours : une seule prédiction par commande
+let firstPoll = true;
 let current = -1;
 const $ = id => document.getElementById(id);
 const el = (tag, attrs = {}, ...children) => { const n = Object.assign(document.createElement(tag), attrs); n.append(...children); return n; };
@@ -170,14 +172,24 @@ function updateNav() {
   $("pos").textContent = current >= 0 ? `${current + 1} sur ${orders.length}` : "";
 }
 
-async function predict(order) {
-  if (predictions[order.order_id]) return;
-  try {
-    const r = await fetch(`api/orders/${encodeURIComponent(order.order_id)}/prediction`);
-    const body = await r.json().catch(() => ({}));
-    predictions[order.order_id] = r.ok ? body : {error: body.detail || "erreur " + r.status};
-  } catch (e) {
-    predictions[order.order_id] = {error: "API injoignable"};
+function predict(order) {
+  return pending[order.order_id] ??= (async () => {
+    try {
+      const r = await fetch(`api/orders/${encodeURIComponent(order.order_id)}/prediction`);
+      const body = await r.json().catch(() => ({}));
+      predictions[order.order_id] = r.ok ? body : {error: body.detail || "erreur " + r.status};
+    } catch (e) {
+      predictions[order.order_id] = {error: "API injoignable"};
+    }
+  })();
+}
+
+// Chaque commande reçue est prédite à son arrivée, pas seulement celle affichée.
+async function predictAll(fresh) {
+  for (const order of fresh) {
+    await predict(order);
+    renderList();
+    if (orders[current] === order) renderLabel(order);
   }
 }
 
@@ -206,6 +218,9 @@ async function poll() {
     if (fresh.length && ($("follow").checked || current < 0)) select(orders.length - 1);
     else renderList(new Set(fresh.map(o => o.order_id)));
     updateNav();
+    // Au premier chargement, l'historique reste « à traiter » : pas 50 prédictions par visiteur.
+    if (!firstPoll) predictAll(fresh);
+    firstPoll = false;
   } catch (e) {
     $("status").className = "down";
     $("status-text").textContent = `Commandes indisponibles (${e.message}), nouvel essai dans 5 s`;
