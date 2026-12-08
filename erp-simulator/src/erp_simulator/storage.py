@@ -108,6 +108,10 @@ class PostgresWriter:
         self.connection.execute(
             "ALTER TABLE orders ALTER COLUMN preparation_time_min DROP NOT NULL"
         )
+        # Date d'arrivée dans la base : sert à purger les commandes live (démos) au bout de 30 jours.
+        self.connection.execute(
+            "ALTER TABLE orders ADD COLUMN IF NOT EXISTS ingested_at TIMESTAMPTZ NOT NULL DEFAULT now()"
+        )
         self.connection.execute(
             """CREATE TABLE IF NOT EXISTS schema_migrations (
             version INTEGER PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -142,6 +146,17 @@ class PostgresWriter:
         ).fetchone()
         self.connection.commit()
         return int(row["count"])
+
+    def purge_live_orders(self, keep_history: int, days: int) -> int:
+        """Supprime les commandes live (numéro > historique de base) arrivées il y a plus de `days` jours."""
+        cursor = self.connection.execute(
+            """DELETE FROM orders WHERE order_id ~ '^ERP-[0-9]+$'
+            AND SUBSTRING(order_id FROM 5)::BIGINT > %s
+            AND ingested_at < now() - make_interval(days => %s)""",
+            (keep_history, days),
+        )
+        self.connection.commit()
+        return cursor.rowcount
 
     def next_sequence(self) -> int:
         row = self.connection.execute(

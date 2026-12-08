@@ -53,6 +53,14 @@ ORDERS_SOURCE = os.environ.get("ORDERS_SOURCE", "synthetic")
 KAFKA_BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 ERP_ORDERS_TOPIC = os.environ.get("ERP_ORDERS_TOPIC", "erp.orders")
 
+# Rétention : l'historique de base de l'ERP (ERP-00000001 à ERP-00011000) est gardé ; les
+# commandes live (démos lancées depuis l'IHM) sont supprimées 30 jours après leur arrivée.
+# Les snapshots DuckLake durent 7 jours : au-delà, les lignes supprimées disparaissent des
+# fichiers et un entraînement ne se rejoue plus.
+KEEP_ERP_HISTORY_ORDERS = int(os.environ.get("KEEP_ERP_HISTORY_ORDERS", "11000"))
+LIVE_RETENTION_DAYS = int(os.environ.get("LIVE_RETENTION_DAYS", "30"))
+SNAPSHOT_RETENTION_DAYS = int(os.environ.get("SNAPSHOT_RETENTION_DAYS", "7"))
+
 # Stockage S3 (Garage), lu seulement si DUCKLAKE_DATA_PATH commence par "s3://".
 # Garage refuse une signature sans région : us-east-1.
 S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "http://localhost:3900")

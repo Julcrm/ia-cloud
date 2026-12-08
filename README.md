@@ -123,6 +123,15 @@ en service. Simple client de l'API : elle lit `GET /v1/erp-orders` et prédit pa
 `POST /v1/predictions`, avec la clé d'API gardée côté serveur. Le navigateur ne peut que lister
 les dernières commandes et prédire l'une d'elles. Variables : `API_URL`, `API_KEY`.
 
+Bouton « Lancer une démo » (si `SIMULATOR_URL` et `SIMULATOR_TOKEN` sont définis) : le simulateur
+ERP génère 50 commandes datées du jour, qui arrivent dans l'IHM par Redpanda, DuckLake et l'API.
+Bornes côté simulateur : une démo à la fois, 5 min entre deux, 1000 commandes par jour.
+
+Rétention : l'historique de base de l'ERP (`ERP-00000001` à `ERP-00011000`) est gardé ; les
+commandes live sont supprimées 30 jours après leur arrivée, dans DuckLake (job Dagster
+`purge_erp_orders`, chaque nuit à 4 h, puis effacement des fichiers, snapshots gardés 7 jours)
+et dans la base ERP (consumer `erp-postgres-sink`). Le topic `erp.orders` garde 7 jours.
+
 ```bash
 API_URL=http://localhost:8000 API_KEY=<clé> uv run uvicorn --factory express_delivery.ui.app:from_env --port 8001
 ```

@@ -24,7 +24,8 @@ def main() -> None:
         config.today,
         config.postgres_old_history_orders,
         config.recent_history_orders,
-        "illimité" if config.live_order_limit == 0 else config.live_order_limit,
+        "démos à la demande" if config.demo_token
+        else "illimité" if config.live_order_limit == 0 else config.live_order_limit,
     )
     simulator = ErpSimulator(
         config,
