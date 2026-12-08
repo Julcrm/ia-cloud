@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from test_api import ORDER
 
-from express_delivery.ui.app import create_app
+from express_delivery.ui.app import Api, create_app
 
 ERP_ORDERS = [{**ORDER, "order_id": f"ERP-0000000{i}", "order_date": "2030-09-19"} for i in (1, 2)]
 
@@ -70,3 +70,9 @@ def test_page_is_served_with_a_strict_csp():
     assert "Suivant" in response.text
     assert "script-src 'sha256-" in response.headers["Content-Security-Policy"]
     assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+@pytest.mark.parametrize(("url", "key"), [("api-erp", "k"), ("http://api-erp:8000", "")])
+def test_misconfigured_api_fails_at_startup(url, key):
+    with pytest.raises(ValueError):
+        Api(url, key)

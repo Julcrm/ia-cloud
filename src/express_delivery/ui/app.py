@@ -50,6 +50,10 @@ class Api:
     """Appels à l'API avec la clé du serveur."""
 
     def __init__(self, url, key):
+        # Échec au démarrage plutôt qu'une erreur 500 à chaque visite : le healthcheck échoue
+        # et Coolify garde l'ancienne version.
+        if not url.startswith(("http://", "https://")) or not key:
+            raise ValueError(f"API_URL (http(s)://…) et API_KEY requis, API_URL reçu : {url!r}")
         self.url, self.key = url.rstrip("/"), key
 
     def call(self, path, body=None):
@@ -116,6 +120,6 @@ def create_app(api):
     return app
 
 
-app = create_app(
-    Api(os.environ.get("API_URL", "http://localhost:8000"), os.environ.get("API_KEY", ""))
-)
+def from_env():
+    """Fabrique pour uvicorn --factory : l'app n'est construite qu'au démarrage du serveur."""
+    return create_app(Api(os.environ.get("API_URL", ""), os.environ.get("API_KEY", "")))
