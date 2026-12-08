@@ -13,12 +13,12 @@ ARG PYTHON_IMAGE=python:3.12.15-slim-trixie@sha256:a0f57064cbdcd6285fa45f51237ab
 
 # ── Base commune : correctifs de sécurité OS pas encore dans l'image figée ──
 # Partagée par toutes les cibles pour que les images API et Dagster soient scannées propres.
-# shortcut: seuls apt et zlib1g sont mis à niveau (CVE signalées par Trivy) ; ajouter un paquet
+# shortcut: seuls apt, zlib1g, openssl et libzstd1 sont mis à niveau (CVE signalées par Trivy) ; ajouter un paquet
 # ici quand Trivy en signale un nouveau, ou bumper le digest de PYTHON_IMAGE quand il les corrige.
 FROM ${PYTHON_IMAGE} AS base
 
 RUN apt-get update \
-    && apt-get install -y --only-upgrade apt zlib1g \
+    && apt-get install -y --only-upgrade apt zlib1g libssl3t64 openssl openssl-provider-legacy libzstd1 \
     && rm -rf /var/lib/apt/lists/*
 
 
