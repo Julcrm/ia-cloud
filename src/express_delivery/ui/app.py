@@ -15,8 +15,8 @@ import time
 import urllib.error
 import urllib.request
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from express_delivery.ui.page import PAGE
 
@@ -78,7 +78,31 @@ class Api:
             raise HTTPException(502, "API injoignable.") from error
 
 
-def create_app(api):
+class Simulator:
+    """Démos du simulateur ERP (POST/GET /runs), jeton du serveur ; bornées côté simulateur."""
+
+    def __init__(self, url, token):
+        if not url.startswith(("http://", "https://")) or not token:
+            raise ValueError(f"SIMULATOR_URL (http(s)://…) et SIMULATOR_TOKEN requis : {url!r}")
+        self.url, self.token = url.rstrip("/"), token
+
+    def runs(self, method="GET"):
+        """(code HTTP, état) : 409 et 429 du simulateur sont relayés tels quels au visiteur."""
+        request = urllib.request.Request(
+            self.url + "/runs", method=method, headers={"Authorization": f"Bearer {self.token}"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code in (409, 429):
+                return error.code, json.load(error)
+            return 502, {"message": "Simulateur ERP indisponible."}
+        except (OSError, ValueError):
+            return 502, {"message": "Simulateur ERP injoignable."}
+
+
+def create_app(api, simulator=None):
     app = FastAPI(title="IHM livraison express", docs_url=None, redoc_url=None, openapi_url=None)
     cache = {"at": float("-inf"), "orders": []}
     lock = threading.Lock()
@@ -117,9 +141,32 @@ def create_app(api):
         result = api.call("/v1/predictions", {key: order[key] for key in FEATURES})
         return {**result, "order": order}
 
+    @app.get("/api/demo")
+    def demo_status():
+        if simulator is None:
+            raise HTTPException(404, "Démo non configurée.")
+        code, body = simulator.runs()
+        return JSONResponse(body, status_code=code)
+
+    @app.post("/api/demo")
+    def start_demo(request: Request):
+        if simulator is None:
+            raise HTTPException(404, "Démo non configurée.")
+        # En-tête personnalisé : un autre site ne peut pas l'envoyer sans pré-vérification CORS,
+        # que cette app ne valide jamais. Pas de démo lancée depuis une page tierce.
+        if request.headers.get("X-Demo") != "1":
+            raise HTTPException(403, "Requête refusée.")
+        code, body = simulator.runs("POST")
+        return JSONResponse(body, status_code=code)
+
     return app
 
 
 def from_env():
     """Fabrique pour uvicorn --factory : l'app n'est construite qu'au démarrage du serveur."""
-    return create_app(Api(os.environ.get("API_URL", ""), os.environ.get("API_KEY", "")))
+    simulator_url = os.environ.get("SIMULATOR_URL", "")
+    return create_app(
+        Api(os.environ.get("API_URL", ""), os.environ.get("API_KEY", "")),
+        # Sans SIMULATOR_URL, pas de bouton de démo.
+        Simulator(simulator_url, os.environ.get("SIMULATOR_TOKEN", "")) if simulator_url else None,
+    )

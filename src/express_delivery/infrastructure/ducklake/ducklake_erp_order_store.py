@@ -1,4 +1,10 @@
-from express_delivery.config import DUCKLAKE_CATALOG, DUCKLAKE_DATA_PATH
+from express_delivery.config import (
+    DUCKLAKE_CATALOG,
+    DUCKLAKE_DATA_PATH,
+    KEEP_ERP_HISTORY_ORDERS,
+    LIVE_RETENTION_DAYS,
+    SNAPSHOT_RETENTION_DAYS,
+)
 from express_delivery.infrastructure.ducklake.ducklake_order_store import connect_lake
 
 # Format de l'ERP (topic erp.orders), sans traduction : celle-ci reste à l'entraînement (ADR-0007).
@@ -59,3 +65,36 @@ class DuckLakeErpOrderStore:
 
     def count(self):
         return self._connection.execute("SELECT count(*) FROM lake.erp_orders").fetchone()[0]
+
+
+def purge_live_erp_orders(
+    connect=connect_lake,
+    keep_history=KEEP_ERP_HISTORY_ORDERS,
+    retention_days=LIVE_RETENTION_DAYS,
+    snapshot_days=SNAPSHOT_RETENTION_DAYS,
+):
+    """Supprime les commandes live arrivées il y a plus de `retention_days` jours, puis efface
+    physiquement ce qui n'est plus lu (renvoie le nombre de commandes supprimées).
+
+    Un DELETE DuckLake ne fait que marquer les lignes : elles restent dans les données inlinées
+    du catalogue et dans les fichiers Parquet. D'où, dans cet ordre : vidage des données inlinées
+    en Parquet, réécriture des fichiers sans les lignes supprimées, expiration des snapshots,
+    suppression des fichiers qui ne sont plus référencés.
+    """
+    connection = connect()
+    try:
+        deleted = connection.execute(
+            "DELETE FROM lake.erp_orders WHERE order_id > ? "
+            "AND ingested_at < now()::TIMESTAMP - to_days(?)",
+            [f"ERP-{keep_history:08d}", retention_days],
+        ).fetchone()[0]
+        connection.execute("CALL ducklake_flush_inlined_data('lake')")
+        connection.execute("CALL ducklake_rewrite_data_files('lake', delete_threshold => 0)")
+        connection.execute(
+            "CALL ducklake_expire_snapshots('lake', older_than => now() - to_days(?))",
+            [snapshot_days],
+        )
+        connection.execute("CALL ducklake_cleanup_old_files('lake', cleanup_all => true)")
+        return deleted
+    finally:
+        connection.close()

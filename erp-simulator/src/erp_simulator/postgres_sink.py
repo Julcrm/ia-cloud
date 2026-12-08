@@ -27,6 +27,9 @@ def main() -> None:
     topic = os.getenv("KAFKA_TOPIC", "erp.orders")
     # 0 = tourne sans fin (prod) ; > 0 = s'arrête après ce silence (tests de bout en bout).
     idle_limit = float(os.getenv("STOP_AFTER_IDLE_SECONDS", "0"))
+    # Historique de base gardé ; les commandes live (démos) sont supprimées au bout de 30 jours.
+    keep_history = int(os.getenv("KEEP_HISTORY_ORDERS", "11000"))
+    retention_days = int(os.getenv("LIVE_RETENTION_DAYS", "30"))
 
     writer = PostgresWriter(os.environ["POSTGRES_DSN"])
     consumer = Consumer({
@@ -45,8 +48,13 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
     logger.info("Lecture du topic %s vers PostgreSQL.", topic)
     last_activity = time.monotonic()
+    last_purge = float("-inf")
     try:
         while running:
+            if time.monotonic() - last_purge > 3600:
+                purged = writer.purge_live_orders(keep_history, retention_days)
+                logger.info("Purge : %d commandes live de plus de %d jours supprimées.", purged, retention_days)
+                last_purge = time.monotonic()
             messages = consumer.consume(num_messages=500, timeout=1.0)
             for message in messages:
                 if message.error():

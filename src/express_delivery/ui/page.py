@@ -27,7 +27,13 @@ h1{margin:0;font-size:clamp(24px,3vw,32px);line-height:1.05;letter-spacing:-.02e
 #status{color:var(--muted);font-size:14px;display:flex;align-items:center;gap:8px}
 #status i{width:8px;height:8px;border-radius:50%;background:var(--yes);display:inline-block}
 #status.down i{background:var(--no)}
-#tally{margin-left:auto;font-size:14px;color:var(--muted)}
+#tally{font-size:14px;color:var(--muted)}
+#demo{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#demo[hidden]{display:none}
+#demo-text{font-size:14px;color:var(--muted)}
+#demo-start{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--panel);cursor:pointer}
+#demo-start:disabled{opacity:.4;cursor:default}
+#demo-start:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 #tally b{color:var(--ink)}
 main{flex:1;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:16px;padding:0 max(16px,3vw) 16px;min-height:0}
 section{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0}
@@ -78,7 +84,7 @@ footer.nav{display:flex;justify-content:space-between;align-items:center;gap:12p
 .nav button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .note{padding:0 max(16px,3vw) 14px;font-size:13px;color:var(--muted)}
 @media(max-width:900px){.groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:720px){html,body{height:auto}main{grid-template-columns:minmax(0,1fr)}#feed{order:2}#feed ul{max-height:45vh}.groups{grid-template-columns:minmax(0,1fr)}#tally{margin-left:0;width:100%}.hint{display:none}}
+@media(max-width:720px){html,body{height:auto}main{grid-template-columns:minmax(0,1fr)}#feed{order:2}#feed ul{max-height:45vh}.groups{grid-template-columns:minmax(0,1fr)}#tally{width:100%}#demo{margin-left:0;width:100%}.hint{display:none}}
 @media(prefers-reduced-motion:reduce){li.new button{animation:none}.fill{transition:none}}
 </style>
 </head>
@@ -87,6 +93,7 @@ footer.nav{display:flex;justify-content:space-between;align-items:center;gap:12p
   <h1>Livraison express</h1>
   <span id="status"><i></i><span id="status-text">Connexion…</span></span>
   <span id="tally"></span>
+  <div id="demo" hidden><span id="demo-text" aria-live="polite"></span><button id="demo-start" type="button" disabled>Lancer une démo</button></div>
 </header>
 <main>
   <section id="feed" aria-labelledby="feed-title">
@@ -205,6 +212,38 @@ async function poll() {
   }
 }
 
+function renderDemo(s) {
+  let text = s.message || "Démo indisponible", ready = false;
+  if (s.running) text = `Démo en cours : ${s.produced} / ${s.orders} commandes`;
+  else if (s.retry_after_seconds > 0) text = `Prochaine démo dans ${Math.ceil(s.retry_after_seconds / 60)} min`;
+  else if (s.remaining_today < s.orders) text = "Plafond de démos du jour atteint";
+  else if ("orders" in s) { text = `${s.orders} commandes générées en une minute environ`; ready = true; }
+  $("demo").hidden = false;
+  $("demo-text").textContent = text;
+  $("demo-start").disabled = !ready;
+}
+
+async function pollDemo() {
+  try {
+    const r = await fetch("api/demo");
+    if (r.status === 404) { $("demo").hidden = true; return; }
+    renderDemo(await r.json());
+  } catch (e) {
+    renderDemo({message: "Simulateur ERP injoignable"});
+  }
+}
+
+$("demo-start").onclick = async () => {
+  $("demo-start").disabled = true;
+  try {
+    const r = await fetch("api/demo", {method: "POST", headers: {"X-Demo": "1"}});
+    renderDemo(await r.json().catch(() => ({})));
+    if (r.status === 202) $("follow").checked = true;   // on regarde les commandes arriver
+  } catch (e) {
+    renderDemo({message: "Simulateur ERP injoignable"});
+  }
+};
+
 $("prev").onclick = () => select(current - 1, true);
 $("next").onclick = () => select(current + 1, true);
 document.addEventListener("keydown", e => {
@@ -213,7 +252,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") select(current + 1, true);
 });
 poll();
-setInterval(poll, 5000);
+pollDemo();
+setInterval(() => { poll(); pollDemo(); }, 5000);
 }
 </script>
 </body>

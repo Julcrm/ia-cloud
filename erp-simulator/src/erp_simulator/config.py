@@ -16,6 +16,12 @@ class SimulationConfig:
     postgres_old_history_orders: int = 10_000
     recent_history_orders: int = 1_000
     live_order_limit: int = 0
+    # Mode service : démos bornées lancées depuis l'IHM (vide = flux live classique).
+    demo_token: str = ""
+    control_port: int = 8080
+    demo_orders: int = 50
+    demo_cooldown_seconds: float = 300
+    demo_daily_limit: int = 1000
     log_level: str = "INFO"
     today: date = date.today()
 
@@ -29,6 +35,11 @@ class SimulationConfig:
             postgres_old_history_orders=int(os.getenv("POSTGRES_HISTORY_ORDERS", "10000")),
             recent_history_orders=int(os.getenv("RECENT_HISTORY_ORDERS", "1000")),
             live_order_limit=int(os.getenv("LIVE_ORDER_LIMIT", "0")),
+            demo_token=os.getenv("DEMO_TOKEN", ""),
+            control_port=int(os.getenv("CONTROL_PORT", "8080")),
+            demo_orders=int(os.getenv("DEMO_ORDERS", "50")),
+            demo_cooldown_seconds=float(os.getenv("DEMO_COOLDOWN_SECONDS", "300")),
+            demo_daily_limit=int(os.getenv("DEMO_DAILY_LIMIT", "1000")),
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
             today=date.today(),
         )
