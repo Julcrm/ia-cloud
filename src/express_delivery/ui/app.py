@@ -1,46 +1,96 @@
-"""Mini IHM : commandes de l'ERP qui arrivent (DuckLake) et prédiction du modèle en service.
+"""Mini IHM publique : commandes de l'ERP qui arrivent et prédiction du modèle en service.
 
-Même modèle que l'API (current.json sur Garage) et même code de prédiction. Sans authentification :
-publiée sur 127.0.0.1 du VPS seulement, ouverte par un tunnel SSH.
+Simple client de l'API (GET /v1/erp-orders, POST /v1/predictions) : ne connaît ni le modèle ni
+le stockage. La clé d'API reste côté serveur ; le navigateur ne peut lister que les dernières
+commandes et prédire l'une d'elles, jamais envoyer une commande de son choix.
 """
 
+import base64
+import hashlib
 import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, Response
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 
-from express_delivery.domain.prediction import OrderEligibilityPredictor
-from express_delivery.infrastructure.ducklake.ducklake_order_store import connect_lake
-from express_delivery.infrastructure.ducklake.ducklake_orders_source import DuckLakeOrdersSource
-from express_delivery.infrastructure.model_repository_factory import build_model_repository
 from express_delivery.ui.page import PAGE
 
-SELECT_ORDERS = "SELECT * EXCLUDE (ingested_at) FROM lake.erp_orders"
+LATEST = 50
+CACHE_SECONDS = 3  # tous les visiteurs interrogent la liste toutes les 5 s : une lecture pour tous
+# Champs de OrderFeatures (openapi.yml) : POST /v1/predictions refuse tout champ en trop.
+FEATURES = (
+    "order_id", "hour", "day_of_week", "weekend", "distance_km", "order_value_eur", "weight_kg",
+    "stock_available", "preparation_time_min", "carrier_capacity", "weather", "delivery_zone",
+    "customer_type",
+)  # fmt: skip
 
 
-def create_app(connect=connect_lake, model_repository=None):
-    app = FastAPI(title="IHM livraison express", docs_url=None, redoc_url=None, openapi_url=None)
-    repository = model_repository or build_model_repository()
-    served = {"version": None, "model": None}
+def _csp_hash(tag):
+    content = re.search(rf"<{tag}>(.*?)</{tag}>", PAGE, re.S).group(1)
+    return "'sha256-" + base64.b64encode(hashlib.sha256(content.encode()).digest()).decode() + "'"
 
-    def read_orders(sql, params):
-        """Commandes ERP traduites dans le vocabulaire du modèle, en JSON (NaN -> null)."""
-        connection = connect()
+
+SECURITY_HEADERS = {
+    # Seuls le script et le style de la page s'exécutent, aucune ressource externe.
+    "Content-Security-Policy": (
+        f"default-src 'none'; script-src {_csp_hash('script')}; style-src {_csp_hash('style')}; "
+        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+class Api:
+    """Appels à l'API avec la clé du serveur."""
+
+    def __init__(self, url, key):
+        self.url, self.key = url.rstrip("/"), key
+
+    def call(self, path, body=None):
+        request = urllib.request.Request(
+            self.url + path,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"X-API-Key": self.key, "Content-Type": "application/json"},
+        )
         try:
-            orders = connection.execute(sql, params).df()
-        finally:
-            connection.close()
-        if orders.empty:
-            return []
-        orders = DuckLakeOrdersSource.to_model_orders(orders).drop(columns="express_eligible")
-        return json.loads(orders.to_json(orient="records", date_format="iso"))
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            message = "Erreur de l'API."
+            try:
+                message = json.load(error).get("message", message)
+            except ValueError:
+                pass
+            # 401 = clé du serveur invalide : problème de configuration, pas du visiteur.
+            status = error.code if 400 <= error.code < 500 and error.code != 401 else 502
+            raise HTTPException(status, message) from error
+        except OSError as error:
+            raise HTTPException(502, "API injoignable.") from error
 
-    def served_model():
-        # Recharge quand current.json change, comme l'API (ADR-0002).
-        version = repository.current_version()
-        if version != served["version"]:
-            served["model"], served["version"] = repository.load(), version
-        return served["model"], served["version"]
+
+def create_app(api):
+    app = FastAPI(title="IHM livraison express", docs_url=None, redoc_url=None, openapi_url=None)
+    cache = {"at": float("-inf"), "orders": []}
+    lock = threading.Lock()
+
+    def latest_orders():
+        with lock:  # une seule lecture même si plusieurs visiteurs arrivent en même temps
+            if time.monotonic() - cache["at"] > CACHE_SECONDS:
+                cache["orders"] = api.call(f"/v1/erp-orders?limit={LATEST}")
+                cache["at"] = time.monotonic()
+            return cache["orders"]
+
+    @app.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers.update(SECURITY_HEADERS)
+        return response
 
     @app.get("/", response_class=HTMLResponse)
     def page():
@@ -51,20 +101,21 @@ def create_app(connect=connect_lake, model_repository=None):
         return {"status": "ok"}
 
     @app.get("/api/orders")
-    def latest_orders(limit: int = Query(30, ge=1, le=200)):
-        orders = read_orders(f"{SELECT_ORDERS} ORDER BY order_id DESC LIMIT ?", [limit])
-        return Response(json.dumps(orders[::-1]), media_type="application/json")
+    def orders():
+        return latest_orders()
 
     @app.get("/api/orders/{order_id}/prediction")
     def prediction(order_id: str):
-        orders = read_orders(f"{SELECT_ORDERS} WHERE order_id = ?", [order_id])
-        if not orders:
-            raise HTTPException(404, f"Commande {order_id} introuvable.")
-        model, version = served_model()
-        result = OrderEligibilityPredictor.predict_order_eligibility(orders[0], model)
-        return {**result, "model_version": version, "order": orders[0]}
+        # Seules les dernières commandes de l'ERP se prédisent : pas de commande arbitraire.
+        order = next((o for o in latest_orders() if o["order_id"] == order_id), None)
+        if order is None:
+            raise HTTPException(404, f"Commande {order_id} introuvable parmi les dernières reçues.")
+        result = api.call("/v1/predictions", {key: order[key] for key in FEATURES})
+        return {**result, "order": order}
 
     return app
 
 
-app = create_app()
+app = create_app(
+    Api(os.environ.get("API_URL", "http://localhost:8000"), os.environ.get("API_KEY", ""))
+)

@@ -117,14 +117,14 @@ curl -X POST http://localhost:8000/v1/predictions \
 
 ## Mini IHM
 
-Service `erp-ui` du compose de prod (`src/express_delivery/ui/`) : à gauche les commandes de
-l'ERP qui arrivent (table DuckLake `erp_orders`, rafraîchie toutes les 5 s), à droite la
-commande à traiter avec la prédiction OUI/NON du modèle en service (même `current.json` et même
-code de prédiction que l'API), bouton « Suivant ». Sans authentification : publiée sur
-`127.0.0.1:8090` du VPS seulement.
+IHM publique (`src/express_delivery/ui/`, image `ghcr.io/julcrm/ia-cloud-ui`, app Coolify
+« Docker Image » à part) : les commandes de l'ERP qui arrivent et la prédiction OUI/NON du modèle
+en service. Simple client de l'API : elle lit `GET /v1/erp-orders` et prédit par
+`POST /v1/predictions`, avec la clé d'API gardée côté serveur. Le navigateur ne peut que lister
+les dernières commandes et prédire l'une d'elles. Variables : `API_URL`, `API_KEY`.
 
 ```bash
-ssh -L 8090:127.0.0.1:8090 root@<IP Tailscale du VPS>   # puis http://localhost:8090
+API_URL=http://localhost:8000 API_KEY=<clé> uv run uvicorn express_delivery.ui.app:app --port 8001
 ```
 
 ## Contribuer
@@ -166,6 +166,11 @@ une fois le pipeline au vert, ADR : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 | [ADR-0004](docs/adr/ADR-0004-cloud-on-premise-local.pdf) | Cloud, on-premise ou local | Cloud IaaS pour test et prod, local pour le dev |
 | [ADR-0005](docs/adr/ADR-0005-strategie-deploiement.pdf) | Stratégie de déploiement | Rolling update de Coolify ; retour arrière par tag d'image GHCR `sha-<commit>` |
 | [ADR-0006](docs/adr/ADR-0006-securisation.pdf) | Sécurisation | Défense en profondeur, clé d'API sur `/v1/*` |
+| [ADR-0007](docs/adr/ADR-0007-source-donnees-erp.pdf) | Source des données ERP | Commandes de l'ERP intégrées depuis PostgreSQL, MongoDB non déployé |
+| [ADR-0008](docs/adr/ADR-0008-monitoring-metriques.pdf) | Monitoring des métriques | Traceway auto-hébergé (DuckDB, Tailscale), tout en OpenTelemetry |
+| [ADR-0009](docs/adr/ADR-0009-monitoring-traces.pdf) | Monitoring des traces | OpenTelemetry automatique + spans manuels sur les étapes métier, vers Traceway |
+| [ADR-0010](docs/adr/ADR-0010-monitoring-logs.pdf) | Monitoring des logs | `logging` Python envoyé en OpenTelemetry, relié aux traces |
+| [ADR-0011](docs/adr/ADR-0011-monitoring-performance-ml.pdf) | Performance du modèle | Métriques d'entraînement, dérive (PSI) et F1 récent calculés dans Dagster, alertes Traceway |
 
 ## Configuration
 

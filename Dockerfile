@@ -5,6 +5,7 @@
 #   docker build --target train -t ia-cloud-train .   entraînement, lancé à la demande
 #   docker build --target orchestrator -t ia-cloud-orchestrator .   code server Dagster (réentraînement)
 #   docker build --target ingest -t ia-cloud-ingest .   consumer Redpanda erp.orders -> DuckLake
+#   docker build --target ui     -t ia-cloud-ui .       IHM publique, client de l'API
 
 # Image de base figée par version et par empreinte : un build donne toujours le même
 # système. À mettre à jour volontairement pour récupérer les correctifs de sécurité.
@@ -124,6 +125,50 @@ USER 1000:1000
 RUN python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL postgres; INSTALL httpfs')"
 
 CMD ["python", "-m", "express_delivery.infrastructure.redpanda.erp_orders_consumer"]
+
+
+# ── IHM publique : simple client de l'API, FastAPI et uvicorn seuls (versions de uv.lock) ──
+# Ni modèle, ni pandas, ni DuckDB : l'IHM ne parle qu'à l'API (variables API_URL et API_KEY).
+FROM base AS ui-deps
+
+COPY --from=ghcr.io/astral-sh/uv:0.7.7 /uv /bin/uv
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    uv export --locked --no-default-groups --no-emit-project --no-hashes -o /tmp/lock.txt \
+    && uv venv /app/.venv \
+    && uv pip install --python /app/.venv/bin/python --constraint /tmp/lock.txt fastapi uvicorn
+
+
+FROM base AS ui
+
+RUN python -m pip uninstall --yes pip \
+    && useradd --create-home --uid 1000 app
+
+WORKDIR /app
+
+COPY --from=ui-deps /app/.venv /app/.venv
+COPY src/express_delivery/__init__.py src/express_delivery/
+COPY src/express_delivery/ui/ src/express_delivery/ui/
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH=/app/src \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+USER 1000:1000
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+
+CMD ["uvicorn", "express_delivery.ui.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
 
 # ── API : sans uv, sans mlflow, sans pip, sans sources ni traces MLflow ──

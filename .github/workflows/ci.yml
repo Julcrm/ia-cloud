@@ -92,6 +92,34 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build de l'image de l'IHM
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ui
+          tags: ia-cloud-ui:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: L'IHM démarre, durcie comme en production, sans pandas ni modèle
+        run: |
+          docker run -d --name ui -p 8001:8000 -e API_URL=http://api.invalid -e API_KEY=ci \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            ia-cloud-ui:ci
+          for i in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' ui)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          docker logs ui
+          [ "$status" = healthy ] || { echo "Healthcheck : $status"; exit 1; }
+          curl -fsS -D - -o /dev/null http://localhost:8001/ | grep -i "content-security-policy"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8001/api/orders)" = 502 ]
+          if docker run --rm ia-cloud-ui:ci python -c "import pandas"; then
+            echo "pandas ne doit pas être dans l'image de l'IHM"; exit 1
+          fi
+
       - name: Le consumer ERP s'importe
         run: docker run --rm ia-cloud-ingest:ci python -c "import express_delivery.infrastructure.redpanda.erp_orders_consumer"
 
@@ -126,6 +154,15 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+      # Image exposée sur Internet : même exigence que l'API.
+      - name: Vulnérabilités de l'image IHM (critiques et élevées corrigibles)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ia-cloud-ui:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
   # Publication sur GHCR après fusion seulement (jamais sur une pull request) :
   # dev → tag dev (test), main → tags main et latest (production), plus sha-<commit>.
   publish:
@@ -138,7 +175,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [api, train, orchestrator, ingest]
+        target: [api, train, orchestrator, ingest, ui]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,6 +230,7 @@ jobs:
       COOLIFY_API: http://100.125.33.49:8000/api/v1 # IP Tailscale du VPS
       UUID: ${{ vars.COOLIFY_APP_UUID }} # app compose : code server Dagster
       API_UUID: ${{ vars.COOLIFY_API_UUID }} # app Docker Image : API
+      UI_UUID: ${{ vars.COOLIFY_UI_UUID }} # app Docker Image : IHM publique
     steps:
       - name: Rejoindre le tailnet (nœud éphémère tag:ci)
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
@@ -212,6 +250,18 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{\"docker_registry_image_tag\":\"$TAG\"}"
           curl -fsS --max-time 30 -X POST "$COOLIFY_API/deploy?uuid=$API_UUID&force=false" \
+            -H "Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}"
+
+      # IHM : app Docker Image à part, exposée sur Internet, rolling update comme l'API.
+      - name: IHM - tag de l'image = sha publié, puis rolling update
+        if: env.UI_UUID != ''
+        run: |
+          TAG="sha-${GITHUB_SHA:0:7}"
+          curl -fsS --max-time 30 -X PATCH "$COOLIFY_API/applications/$UI_UUID" \
+            -H "Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"docker_registry_image_tag\":\"$TAG\"}"
+          curl -fsS --max-time 30 -X POST "$COOLIFY_API/deploy?uuid=$UI_UUID&force=false" \
             -H "Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}"
 
       # Code server Dagster (compose) : recréé sans rolling, une coupure de quelques secondes

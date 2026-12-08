@@ -1,4 +1,7 @@
+import json
+
 import numpy as np
+import pandas as pd
 
 from express_delivery.abstractions.orders_source import OrdersSource
 from express_delivery.config import DUCKLAKE_CATALOG, DUCKLAKE_DATA_PATH, RANDOM_STATE
@@ -64,3 +67,23 @@ class DuckLakeOrdersSource(OrdersSource):
             orders[known], np.random.default_rng(RANDOM_STATE)
         )
         return orders
+
+
+def latest_erp_orders(limit, connect=connect_lake):
+    """Dernières commandes de l'ERP, de la plus ancienne à la plus récente, dans le vocabulaire
+    du modèle et sans la cible simulée (route GET /v1/erp-orders de l'API)."""
+    connection = connect()
+    try:
+        # order_id ERP-<8 chiffres> : l'ordre alphabétique est l'ordre d'arrivée.
+        orders = connection.execute(
+            "SELECT * EXCLUDE (ingested_at) FROM lake.erp_orders ORDER BY order_id DESC LIMIT ?",
+            [limit],
+        ).df()
+    finally:
+        connection.close()
+    if orders.empty:
+        return []
+    orders = DuckLakeOrdersSource.to_model_orders(orders.iloc[::-1])
+    orders = orders.drop(columns="express_eligible")
+    orders["order_date"] = pd.to_datetime(orders["order_date"]).dt.strftime("%Y-%m-%d")
+    return json.loads(orders.to_json(orient="records"))  # NaN -> null
