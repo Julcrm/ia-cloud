@@ -1,6 +1,7 @@
 """Point d'entrée : python main.py train | predict-batch"""
 
 import argparse
+import logging
 
 from express_delivery.config import ORDERS_SOURCE
 from express_delivery.infrastructure.dev.csv_predictions_writer import CsvPredictionsWriter
@@ -34,6 +35,7 @@ def build_commands():
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     commands = build_commands()
 
     parser = argparse.ArgumentParser(

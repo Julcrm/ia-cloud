@@ -19,6 +19,12 @@ x-s3-env: &s3-env
   AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
   MODEL_S3_BUCKET: ${MODEL_S3_BUCKET:?}
 
+# Traceway (ADR-0008 à 0010) : sans OTEL_EXPORTER_OTLP_HEADERS (jeton du projet ia-cloud), rien
+# n'est envoyé. Adresse et protocole sont fixés dans l'image (http://traceway/api/otel).
+x-otel-env: &otel-env
+  OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+
 # Lac DuckLake (ADR-0001) : catalogue dans la base PostgreSQL ia_cloud, fichiers sur Garage.
 # Écrit par le consumer ERP (table erp_orders), lu par l'entraînement.
 x-ducklake-env: &ducklake-env
@@ -44,7 +50,7 @@ services:
       DAGSTER_POSTGRES_DB: ${DAGSTER_POSTGRES_DB:?}
       DAGSTER_POSTGRES_USER: ${DAGSTER_POSTGRES_USER:?}
       DAGSTER_POSTGRES_PASSWORD: ${DAGSTER_POSTGRES_PASSWORD:?}
-      <<: [*s3-env, *ducklake-env]
+      <<: [*s3-env, *ducklake-env, *otel-env]
       ORDERS_SOURCE: ducklake # commandes de l'ERP copiées dans DuckLake (table erp_orders)
     # Socket simple : dagster api grpc-health-check chargerait Dagster à chaque test.
     healthcheck:
@@ -66,7 +72,7 @@ services:
     image: ghcr.io/julcrm/ia-cloud-ingest:${IMAGE_TAG:?tag sha-<commit> obligatoire}
     restart: unless-stopped
     environment:
-      <<: [*s3-env, *ducklake-env]
+      <<: [*s3-env, *ducklake-env, *otel-env]
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
     deploy:
       resources:

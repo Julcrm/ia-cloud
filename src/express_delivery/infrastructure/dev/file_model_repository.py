@@ -1,4 +1,5 @@
 import json
+import logging
 
 import joblib
 
@@ -17,6 +18,8 @@ from express_delivery.training_config import (
     NUMERIC_FEATURES,
     TARGET_COLUMN,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class FileModelRepository(ModelRepository):
@@ -46,10 +49,10 @@ class FileModelRepository(ModelRepository):
         with open(MODEL_CARD_PATH, "w", encoding="utf-8") as file:
             json.dump(model_card, file, indent=2, ensure_ascii=False)
 
-        print(f"Modèle sauvegardé dans : {MODEL_PATH}")
-        print(f"Métriques sauvegardées dans : {METRICS_PATH}")
-        print(f"Configuration sauvegardée dans : {FEATURES_PATH}")
-        print(f"Model card sauvegardée dans : {MODEL_CARD_PATH}")
+        logger.info(f"Modèle sauvegardé dans : {MODEL_PATH}")
+        logger.info(f"Métriques sauvegardées dans : {METRICS_PATH}")
+        logger.info(f"Configuration sauvegardée dans : {FEATURES_PATH}")
+        logger.info(f"Model card sauvegardée dans : {MODEL_CARD_PATH}")
 
     def load(self):
         self._check_features()

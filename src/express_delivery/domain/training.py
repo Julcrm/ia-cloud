@@ -1,6 +1,7 @@
 """Préparation, construction, évaluation et résumé du modèle (cellules 20 à 29 et 55)."""
 
 import json
+import logging
 from datetime import UTC, datetime
 
 from sklearn.compose import ColumnTransformer
@@ -24,6 +25,8 @@ from express_delivery.training_config import (
     TARGET_COLUMN,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class FeatureSelector:
     """Sélection des variables et séparation entraînement/test (cellules 20 et 22)."""
@@ -32,8 +35,8 @@ class FeatureSelector:
         X = orders_clean[FEATURE_COLUMNS]
         y = orders_clean[TARGET_COLUMN]
 
-        print("Variables numériques :", NUMERIC_FEATURES)
-        print("Variables catégorielles :", CATEGORICAL_FEATURES)
+        logger.info("Variables numériques : %s", NUMERIC_FEATURES)
+        logger.info("Variables catégorielles : %s", CATEGORICAL_FEATURES)
 
         return X, y
 
@@ -42,8 +45,8 @@ class FeatureSelector:
             X, y, test_size=0.20, random_state=RANDOM_STATE, stratify=y
         )
 
-        print(f"Jeu d'entraînement : {len(X_train):,} lignes")
-        print(f"Jeu de test : {len(X_test):,} lignes")
+        logger.info(f"Jeu d'entraînement : {len(X_train):,} lignes")
+        logger.info(f"Jeu de test : {len(X_test):,} lignes")
 
         return X_train, X_test, y_train, y_test
 
@@ -84,7 +87,7 @@ class ModelPipelineFactory:
             ]
         )
 
-        print(model_pipeline)
+        logger.info("Pipeline : %s", model_pipeline)
 
         return model_pipeline
 
@@ -93,16 +96,17 @@ class ModelEvaluator:
     """Affichage des performances du modèle (cellules 28 et 29)."""
 
     def print_metrics(self, metrics):
-        print("Métriques du modèle :")
+        logger.info("Métriques du modèle :")
 
         for metric_name, metric_value in metrics.items():
-            print(f"{metric_name:>10} : {metric_value:.4f}")
+            logger.info(f"{metric_name:>10} : {metric_value:.4f}")
 
     def print_report(self, y_test, y_pred):
-        print(
+        logger.info(
+            "Rapport de classification :\n%s",
             classification_report(
                 y_test, y_pred, target_names=["Non éligible", "Éligible"], zero_division=0
-            )
+            ),
         )
 
 
@@ -134,6 +138,6 @@ class ModelCardBuilder:
             ],
         }
 
-        print(json.dumps(model_card, indent=2, ensure_ascii=False))
+        logger.info("Model card :\n%s", json.dumps(model_card, indent=2, ensure_ascii=False))
 
         return model_card

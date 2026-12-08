@@ -1,3 +1,5 @@
+import logging
+
 import mlflow
 import mlflow.sklearn
 from sklearn.metrics import (
@@ -10,6 +12,8 @@ from sklearn.metrics import (
 
 from express_delivery.abstractions.model_trainer import ModelTrainer
 from express_delivery.config import FEATURE_COLUMNS, RANDOM_STATE
+
+logger = logging.getLogger(__name__)
 
 
 class MlflowModelTrainer(ModelTrainer):
@@ -45,7 +49,7 @@ class MlflowModelTrainer(ModelTrainer):
 
             run_id = run.info.run_id
 
-        print("Entraînement terminé.")
-        print(f"Run MLflow : {run_id}")
+        logger.info("Entraînement terminé.")
+        logger.info(f"Run MLflow : {run_id}")
 
         return metrics, run_id, y_pred
