@@ -190,6 +190,15 @@ une fois le pipeline au vert, ADR : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `localhost`, `5432`, `ia_cloud`, —, — | Connexion au catalogue PostgreSQL |
 | `S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | `http://localhost:3900`, —, —, `us-east-1` | Accès à Garage (la région est obligatoire) |
 | `API_KEY` | aucun | Clé exigée dans l'en-tête `X-API-Key` des routes `/v1/*` (secret Coolify en production) |
+| `OTEL_SDK_DISABLED` | `true` | `false` pour envoyer traces et logs à Traceway (ADR-0008 à 0010) |
+| `OTEL_EXPORTER_OTLP_HEADERS` | aucun | `Authorization=Bearer <jeton du projet Traceway ia-cloud>` (secret Coolify) |
+
+Les images lancent leur processus avec `opentelemetry-instrument` : routes FastAPI, appels S3,
+logs reliés à leur trace, plus des spans sur les étapes métier (prédiction, écriture DuckLake,
+rechargement du modèle, étapes de l'entraînement). Les jobs Dagster et chaque lot du consumer ERP
+sont des tâches (`retrain_model`, `purge_erp_orders`, `erp-orders-batch`). Le service est nommé
+`ia-cloud-api`, `ia-cloud-ui`, `ia-cloud-dagster` ou `ia-cloud-erp-ingest`, avec la version
+`sha-<commit>` de l'image.
 
 ## Licence
 

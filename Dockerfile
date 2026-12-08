@@ -22,6 +22,18 @@ RUN apt-get update \
     && apt-get install -y --only-upgrade apt zlib1g libssl3t64 openssl openssl-provider-legacy libzstd1 \
     && rm -rf /var/lib/apt/lists/*
 
+# OpenTelemetry vers Traceway (ADR-0008 à 0010), éteint par défaut : en production, Coolify
+# fixe OTEL_SDK_DISABLED=false et OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <jeton>.
+# Pas de métriques HTTP automatiques : Traceway calcule latence et débit à partir des traces.
+ENV OTEL_SDK_DISABLED=true \
+    OTEL_EXPORTER_OTLP_ENDPOINT=http://traceway/api/otel \
+    OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \
+    OTEL_TRACES_EXPORTER=otlp \
+    OTEL_LOGS_EXPORTER=otlp \
+    OTEL_METRICS_EXPORTER=none \
+    OTEL_PYTHON_LOG_CORRELATION=true \
+    OTEL_PYTHON_LOG_LEVEL=info
+
 
 # ── Dépendances de l'API et package, installés dans /app/.venv (sans mlflow) ──
 # Les suites de tests livrées avec scipy, pandas, sklearn... sont retirées : ~100 Mo.
@@ -95,7 +107,12 @@ USER 1000:1000
 
 EXPOSE 4000
 
-CMD ["dagster", "api", "grpc", "-h", "0.0.0.0", "-p", "4000", "-m", "express_delivery.orchestration.definitions"]
+# Version de l'image dans les traces (comparaison entre versions dans Traceway).
+ARG APP_VERSION=dev
+ENV OTEL_SERVICE_NAME=ia-cloud-dagster \
+    OTEL_RESOURCE_ATTRIBUTES=service.version=${APP_VERSION}
+
+CMD ["opentelemetry-instrument", "dagster", "api", "grpc", "-h", "0.0.0.0", "-p", "4000", "-m", "express_delivery.orchestration.definitions"]
 
 
 # ── Consumer ERP : topic erp.orders -> DuckLake, dépendances de l'API + confluent-kafka ──
@@ -124,7 +141,12 @@ USER 1000:1000
 # Extensions DuckDB installées au build, comme pour l'API.
 RUN python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL postgres; INSTALL httpfs')"
 
-CMD ["python", "-m", "express_delivery.infrastructure.redpanda.erp_orders_consumer"]
+# Version de l'image dans les traces (comparaison entre versions dans Traceway).
+ARG APP_VERSION=dev
+ENV OTEL_SERVICE_NAME=ia-cloud-erp-ingest \
+    OTEL_RESOURCE_ATTRIBUTES=service.version=${APP_VERSION}
+
+CMD ["opentelemetry-instrument", "python", "-m", "express_delivery.infrastructure.redpanda.erp_orders_consumer"]
 
 
 # ── IHM publique : simple client de l'API, FastAPI et uvicorn seuls (versions de uv.lock) ──
@@ -142,7 +164,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv export --locked --no-default-groups --no-emit-project --no-hashes -o /tmp/lock.txt \
     && uv venv /app/.venv \
-    && uv pip install --python /app/.venv/bin/python --constraint /tmp/lock.txt fastapi uvicorn
+    && uv pip install --python /app/.venv/bin/python --constraint /tmp/lock.txt fastapi uvicorn \
+       opentelemetry-distro opentelemetry-exporter-otlp-proto-http \
+       opentelemetry-instrumentation-fastapi opentelemetry-instrumentation-urllib \
+       opentelemetry-instrumentation-logging
 
 
 FROM base AS ui
@@ -168,7 +193,12 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
 
-CMD ["uvicorn", "--factory", "express_delivery.ui.app:from_env", "--host", "0.0.0.0", "--port", "8000"]
+# Version de l'image dans les traces (comparaison entre versions dans Traceway).
+ARG APP_VERSION=dev
+ENV OTEL_SERVICE_NAME=ia-cloud-ui \
+    OTEL_RESOURCE_ATTRIBUTES=service.version=${APP_VERSION}
+
+CMD ["opentelemetry-instrument", "uvicorn", "--factory", "express_delivery.ui.app:from_env", "--host", "0.0.0.0", "--port", "8000"]
 
 
 # ── API : sans uv, sans mlflow, sans pip, sans sources ni traces MLflow ──
@@ -203,4 +233,9 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
 
-CMD ["uvicorn", "express_delivery.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# Version de l'image dans les traces (comparaison entre versions dans Traceway).
+ARG APP_VERSION=dev
+ENV OTEL_SERVICE_NAME=ia-cloud-api \
+    OTEL_RESOURCE_ATTRIBUTES=service.version=${APP_VERSION}
+
+CMD ["opentelemetry-instrument", "uvicorn", "express_delivery.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

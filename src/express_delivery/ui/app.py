@@ -103,7 +103,13 @@ class Simulator:
 
 
 def create_app(api, simulator=None):
-    app = FastAPI(title="IHM livraison express", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="IHM livraison express",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        telemetry={"auto_configure": False},  # traces exportées par opentelemetry-instrument
+    )
     cache = {"at": float("-inf"), "orders": []}
     lock = threading.Lock()
 

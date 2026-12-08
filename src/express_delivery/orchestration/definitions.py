@@ -13,6 +13,8 @@ from dagster import (
     asset,
     define_asset_job,
 )
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 
 from express_delivery.config import LIVE_RETENTION_DAYS
 from express_delivery.infrastructure.ducklake.ducklake_erp_order_store import (
@@ -23,12 +25,16 @@ from express_delivery.infrastructure.mlflow.mlflow_model_trainer import MlflowMo
 from express_delivery.infrastructure.model_repository_factory import build_model_repository
 from express_delivery.pipelines import TrainingPipeline
 
+# Chaque job est une tâche Traceway : span racine de type CONSUMER, nom stable (ADR-0009).
+tracer = trace.get_tracer(__name__)
+
 
 @asset(description="Modèle d'éligibilité express entraîné sur les commandes de l'ERP (DuckLake).")
 def express_delivery_model() -> MaterializeResult:
-    model_card = TrainingPipeline(
-        DuckLakeOrdersSource(), MlflowModelTrainer(), build_model_repository()
-    ).run()
+    with tracer.start_as_current_span("retrain_model", kind=SpanKind.CONSUMER):
+        model_card = TrainingPipeline(
+            DuckLakeOrdersSource(), MlflowModelTrainer(), build_model_repository()
+        ).run()
     served_f1 = model_card["promotion"]["served_model_f1"]
     return MaterializeResult(
         metadata={
@@ -50,7 +56,10 @@ def express_delivery_model() -> MaterializeResult:
     )
 )
 def erp_orders_retention() -> MaterializeResult:
-    return MaterializeResult(metadata={"deleted_orders": purge_live_erp_orders()})
+    with tracer.start_as_current_span("purge_erp_orders", kind=SpanKind.CONSUMER) as span:
+        deleted = purge_live_erp_orders()
+        span.set_attribute("deleted_orders", deleted)
+    return MaterializeResult(metadata={"deleted_orders": deleted})
 
 
 retrain_model = define_asset_job("retrain_model", selection=[express_delivery_model])

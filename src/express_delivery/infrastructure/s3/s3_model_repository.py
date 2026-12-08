@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 from datetime import UTC, datetime
 
 import boto3
@@ -21,6 +22,8 @@ from express_delivery.training_config import (
     NUMERIC_FEATURES,
     TARGET_COLUMN,
 )
+
+logger = logging.getLogger(__name__)
 
 # Versionnage porté par les chemins ; current.json désigne la version servie (ADR-0002).
 PREFIX = "models/express-delivery"
@@ -79,7 +82,7 @@ class S3ModelRepository(ModelRepository):
 
         # En dernier : la version n'est servie qu'une fois tous ses fichiers écrits.
         self._put_json(CURRENT_KEY, {"version": version_id})
-        print(f"Modèle sauvegardé sur s3://{self._bucket}/{version}/")
+        logger.info(f"Modèle sauvegardé sur s3://{self._bucket}/{version}/")
 
     def load(self):
         version = self._current_prefix()
