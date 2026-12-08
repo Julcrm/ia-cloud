@@ -166,6 +166,11 @@ une fois le pipeline au vert, ADR : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 | [ADR-0004](docs/adr/ADR-0004-cloud-on-premise-local.pdf) | Cloud, on-premise ou local | Cloud IaaS pour test et prod, local pour le dev |
 | [ADR-0005](docs/adr/ADR-0005-strategie-deploiement.pdf) | Stratégie de déploiement | Rolling update de Coolify ; retour arrière par tag d'image GHCR `sha-<commit>` |
 | [ADR-0006](docs/adr/ADR-0006-securisation.pdf) | Sécurisation | Défense en profondeur, clé d'API sur `/v1/*` |
+| [ADR-0007](docs/adr/ADR-0007-source-donnees-erp.pdf) | Source des données ERP | Commandes de l'ERP intégrées depuis PostgreSQL, MongoDB non déployé |
+| [ADR-0008](docs/adr/ADR-0008-monitoring-metriques.pdf) | Monitoring des métriques | Traceway auto-hébergé (DuckDB, Tailscale), tout en OpenTelemetry |
+| [ADR-0009](docs/adr/ADR-0009-monitoring-traces.pdf) | Monitoring des traces | OpenTelemetry automatique + spans manuels sur les étapes métier, vers Traceway |
+| [ADR-0010](docs/adr/ADR-0010-monitoring-logs.pdf) | Monitoring des logs | `logging` Python envoyé en OpenTelemetry, relié aux traces |
+| [ADR-0011](docs/adr/ADR-0011-monitoring-performance-ml.pdf) | Performance du modèle | Métriques d'entraînement, dérive (PSI) et F1 récent calculés dans Dagster, alertes Traceway |
 
 ## Configuration
 
