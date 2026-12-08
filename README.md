@@ -124,7 +124,7 @@ en service. Simple client de l'API : elle lit `GET /v1/erp-orders` et prédit pa
 les dernières commandes et prédire l'une d'elles. Variables : `API_URL`, `API_KEY`.
 
 ```bash
-API_URL=http://localhost:8000 API_KEY=<clé> uv run uvicorn express_delivery.ui.app:app --port 8001
+API_URL=http://localhost:8000 API_KEY=<clé> uv run uvicorn --factory express_delivery.ui.app:from_env --port 8001
 ```
 
 ## Contribuer
