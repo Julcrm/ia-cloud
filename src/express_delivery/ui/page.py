@@ -1,4 +1,7 @@
-"""Page unique de l'IHM (dans le module pour être embarquée dans l'image sans package-data)."""
+"""Page unique de l'IHM (dans le module pour être embarquée dans l'image sans package-data).
+
+Ni police ni script externes : la CSP n'autorise que le <script> et le <style> de cette page.
+"""
 
 PAGE = """<!doctype html>
 <html lang="fr">
@@ -7,154 +10,211 @@ PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Livraison express</title>
 <style>
-  :root { --bg:#f6f7f9; --panel:#fff; --text:#1d2330; --muted:#6b7280; --line:#e3e6eb;
-          --accent:#2457d6; --yes:#11845b; --no:#c2410c; --sel:#eaf0ff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#14171c; --panel:#1c2027; --text:#e7e9ee; --muted:#9aa3b2; --line:#2c323c;
-            --accent:#7aa2ff; --yes:#3ccf91; --no:#ff8a4c; --sel:#253049; }
-  }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:12px;
-           align-items:baseline; flex-wrap:wrap; }
-  header h1 { font-size:18px; margin:0; }
-  header span { color:var(--muted); font-size:13px; }
-  main { display:grid; grid-template-columns:minmax(260px, 1fr) 2fr; gap:16px; padding:16px;
-         height:calc(100vh - 56px); }
-  section { background:var(--panel); border:1px solid var(--line); border-radius:10px;
-            overflow:hidden; display:flex; flex-direction:column; min-height:0; }
-  section h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted);
-               margin:0; padding:12px 16px; border-bottom:1px solid var(--line); }
-  ul { list-style:none; margin:0; padding:0; overflow-y:auto; }
-  li { padding:9px 16px; border-bottom:1px solid var(--line); cursor:pointer; display:flex;
-       justify-content:space-between; gap:8px; }
-  li:hover { background:var(--sel); }
-  li.current { background:var(--sel); box-shadow:inset 3px 0 var(--accent); }
-  li.done { color:var(--muted); }
-  li.new { animation:flash 1.5s ease-out; }
-  @keyframes flash { from { background:var(--sel); } }
-  li small { color:var(--muted); }
-  .tag { font-size:12px; font-weight:600; }
-  .tag.oui { color:var(--yes); } .tag.non { color:var(--no); }
-  #detail { padding:20px; overflow-y:auto; flex:1; }
-  .verdict { display:flex; align-items:center; gap:20px; margin:4px 0 20px; }
-  .badge { font-size:40px; font-weight:800; padding:8px 26px; border-radius:12px; color:#fff; }
-  .badge.oui { background:var(--yes); } .badge.non { background:var(--no); }
-  .bar { height:8px; background:var(--line); border-radius:4px; width:220px; overflow:hidden; }
-  .bar div { height:100%; background:var(--accent); }
-  dl { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px 20px;
-       margin:0 0 20px; }
-  dt { color:var(--muted); font-size:12px; } dd { margin:0; font-weight:600; }
-  footer { padding:12px 16px; border-top:1px solid var(--line); display:flex;
-           justify-content:space-between; align-items:center; gap:12px; }
-  button { font:inherit; font-weight:600; padding:10px 22px; border:0; border-radius:8px;
-           background:var(--accent); color:#fff; cursor:pointer; }
-  button:disabled { opacity:.45; cursor:default; }
-  .muted { color:var(--muted); }
-  @media (max-width: 720px) { main { grid-template-columns:1fr; height:auto; }
-                              ul { max-height:40vh; } }
+/* VOICE work, a dispatcher's console
+   IDEA the parcel label of the order being handled, stamped EXPRESS yes or no
+   PICTURE the label: order id, verdict stamp, probability gauge with the 50 % threshold
+   COLOUR white label on stone ground, black ink, green for yes, brick for no
+   TYPE system sans for text, system mono for ids and figures
+   LAYOUT feed of incoming orders on the left, label on the right; phone: label first */
+:root{color-scheme:light dark;--bg:light-dark(#e9e6e1,#141311);--panel:light-dark(#fff,#1e1c1a);--ink:light-dark(#141414,#efece8);--muted:light-dark(#5f5a54,#a39d95);--line:light-dark(#d4cfc8,#34312d);--yes:light-dark(#0f7a4a,#3fcf8e);--no:light-dark(#b4361c,#ff7a59);--sel:light-dark(#f4f1ec,#28251f);--accent:light-dark(#141414,#efece8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow-x:clip}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;padding:18px max(16px,3vw) 14px}
+h1{margin:0;font-size:clamp(24px,3vw,32px);line-height:1.05;letter-spacing:-.02em}
+#status{color:var(--muted);font-size:14px;display:flex;align-items:center;gap:8px}
+#status i{width:8px;height:8px;border-radius:50%;background:var(--yes);display:inline-block}
+#status.down i{background:var(--no)}
+#tally{margin-left:auto;font-size:14px;color:var(--muted)}
+#tally b{color:var(--ink)}
+main{flex:1;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:16px;padding:0 max(16px,3vw) 16px;min-height:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);font-size:14px;color:var(--muted)}
+.head h2{margin:0;font-size:16px;color:var(--ink)}
+label.follow{display:flex;align-items:center;gap:6px;cursor:pointer}
+label.follow input{width:18px;height:18px;accent-color:var(--ink)}
+ul{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
+li button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;padding:10px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+li button:hover,li button:focus-visible{background:var(--sel)}
+li button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+li.current button{background:var(--sel);box-shadow:inset 4px 0 var(--ink)}
+li.new button{animation:arrive 1.6s ease-out}
+@keyframes arrive{from{background:color-mix(in srgb,var(--yes) 18%,transparent)}}
+li .id{font-weight:600}
+li small{color:var(--muted);font-size:13px;grid-column:1}
+.tag{grid-row:1/3;grid-column:2;align-self:center;font-size:13px;font-weight:700;padding:2px 8px;border-radius:4px;border:1px solid currentColor;white-space:nowrap}
+.tag.oui{color:var(--yes)}.tag.non{color:var(--no)}.tag.wait{color:var(--muted);border-color:transparent;font-weight:500}
+.label{flex:1;overflow-y:auto;padding:clamp(16px,3vw,32px)}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:16px 24px;padding-bottom:20px;border-bottom:2px solid var(--ink)}
+.top .id{font-size:clamp(28px,4vw,44px);font-weight:700;line-height:1.05;letter-spacing:-.02em}
+.top .when{color:var(--muted);font-size:15px;margin-top:6px}
+.stamp{border:4px solid currentColor;border-radius:8px;padding:8px 18px;text-align:center;transform:rotate(-3deg);line-height:1}
+.stamp small{display:block;font-size:13px;font-weight:700;letter-spacing:.08em}
+.stamp b{display:block;font-size:clamp(40px,6vw,64px);font-weight:800;letter-spacing:-.02em}
+.stamp.oui{color:var(--yes)}.stamp.non{color:var(--no)}.stamp.wait{color:var(--muted);border-style:dashed;transform:none}
+.gauge{margin:24px 0 8px}
+.gauge .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:15px}
+.gauge .row b{font-size:28px;letter-spacing:-.02em}
+.track{position:relative;height:14px;border-radius:7px;background:var(--sel);border:1px solid var(--line);margin-top:8px;overflow:hidden}
+.fill{height:100%;background:var(--muted);transition:width .4s ease}
+.fill.oui{background:var(--yes)}.fill.non{background:var(--no)}
+.threshold{position:absolute;top:-3px;bottom:-3px;left:50%;width:2px;background:var(--ink)}
+.scale{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:4px}
+.groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 24px;margin-top:24px}
+.groups h3{margin:0 0 8px;font-size:15px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:15px}
+dt{color:var(--muted)}dd{margin:0;font-weight:600;text-align:right;white-space:nowrap}
+.model{margin-top:24px;font-size:13px;color:var(--muted)}
+.msg{color:var(--muted);padding:24px 0}
+.msg.err{color:var(--no)}
+footer.nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
+.nav .pos{color:var(--muted);font-size:14px}
+.nav div{display:flex;gap:8px}
+.nav button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer}
+.nav button.primary{background:var(--ink);color:var(--panel)}
+.nav button:disabled{opacity:.4;cursor:default}
+.nav button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.note{padding:0 max(16px,3vw) 14px;font-size:13px;color:var(--muted)}
+@media(max-width:900px){.groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){html,body{height:auto}main{grid-template-columns:minmax(0,1fr)}#feed{order:2}#feed ul{max-height:45vh}.groups{grid-template-columns:minmax(0,1fr)}#tally{margin-left:0;width:100%}.hint{display:none}}
+@media(prefers-reduced-motion:reduce){li.new button{animation:none}.fill{transition:none}}
 </style>
 </head>
 <body>
-<header><h1>Livraison express</h1><span id="status">Chargement…</span></header>
+<header>
+  <h1>Livraison express</h1>
+  <span id="status"><i></i><span id="status-text">Connexion…</span></span>
+  <span id="tally"></span>
+</header>
 <main>
-  <section>
-    <h2>Commandes qui arrivent</h2>
+  <section id="feed" aria-labelledby="feed-title">
+    <div class="head"><h2 id="feed-title">Commandes reçues</h2>
+      <label class="follow"><input type="checkbox" id="follow" checked> Suivre le flux</label></div>
     <ul id="orders"></ul>
   </section>
-  <section>
-    <h2>Commande à traiter</h2>
-    <div id="detail"><p class="muted">En attente de commandes…</p></div>
-    <footer><span id="position" class="muted"></span><button id="next" disabled>Suivant →</button></footer>
+  <section aria-labelledby="label-title">
+    <div class="head"><h2 id="label-title">Commande à traiter</h2><span class="hint">← → pour naviguer</span></div>
+    <div class="label" id="label" aria-live="polite"><p class="msg">En attente des commandes de l'ERP…</p></div>
+    <footer class="nav"><span class="pos" id="pos"></span>
+      <div><button id="prev" type="button">Précédente</button><button id="next" type="button" class="primary">Suivante</button></div></footer>
   </section>
 </main>
+<p class="note">Démo publique : les commandes viennent d'un ERP simulé, la décision est celle du modèle en service, appelé par l'API.</p>
 <script>
-const FIELDS = [
-  ["order_date", "Date", v => v ? v.slice(0, 10) : "—"], ["hour", "Heure", v => v + " h"],
-  ["distance_km", "Distance", v => v + " km"], ["weight_kg", "Poids", v => v + " kg"],
-  ["order_value_eur", "Valeur", v => v + " €"], ["delivery_zone", "Zone"], ["weather", "Météo"],
-  ["customer_type", "Client"], ["stock_available", "Stock", v => v ? "disponible" : "rupture"],
-  ["preparation_time_min", "Préparation", v => v == null ? "—" : v + " min"],
-  ["carrier_capacity", "Capacité transporteur", v => Math.round(v * 100) + " %"],
+{
+const MAX_ORDERS = 200;
+const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const NAMES = {normal: "normale", pluie: "pluie", neige: "neige", orage: "orage", centre: "centre",
+  proche_banlieue: "proche banlieue", banlieue: "banlieue", rurale: "rurale", standard: "standard", premium: "premium"};
+const fmt = (v, unit = "", digits = 1) => v == null ? "—" : Number(v).toLocaleString("fr-FR", {maximumFractionDigits: digits}) + unit;
+const GROUPS = [
+  ["Trajet", [["Zone", o => NAMES[o.delivery_zone] ?? "—"], ["Distance", o => fmt(o.distance_km, " km")], ["Météo", o => NAMES[o.weather] ?? "—"]]],
+  ["Colis", [["Poids", o => fmt(o.weight_kg, " kg")], ["Valeur", o => fmt(o.order_value_eur, " €", 2)], ["Stock", o => o.stock_available ? "disponible" : "rupture"], ["Préparation", o => fmt(o.preparation_time_min, " min", 0)]]],
+  ["Contexte", [["Client", o => NAMES[o.customer_type] ?? "—"], ["Capacité transporteur", o => fmt(o.carrier_capacity * 100, " %", 0)], ["Jour", o => DAYS[o.day_of_week] ?? "—"]]],
 ];
-const orders = [];          // ordre d'arrivée
-const decisions = {};       // order_id -> "oui" | "non"
+const orders = [];
+const predictions = {};   // order_id -> prédiction de l'API, ou {error}
 let current = -1;
 const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, ...children) => { const n = Object.assign(document.createElement(tag), attrs); n.append(...children); return n; };
 
-function el(tag, attrs = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), attrs);
-  node.append(...children);
-  return node;
+function tagFor(id) {
+  const p = predictions[id];
+  if (!p) return el("span", {className: "tag wait"}, "à traiter");
+  if (p.error) return el("span", {className: "tag wait"}, "incomplète");
+  return el("span", {className: "tag " + p.decision}, p.decision.toUpperCase());
+}
+
+function renderList(fresh = new Set()) {
+  $("orders").replaceChildren(...orders.map((o, i) => el("li", {className: [i === current && "current", fresh.has(o.order_id) && "new"].filter(Boolean).join(" ")},
+    el("button", {type: "button", onclick: () => select(i, true), ariaCurrent: i === current ? "true" : "false"},
+      el("span", {className: "id mono"}, o.order_id), tagFor(o.order_id),
+      el("small", {}, `${NAMES[o.delivery_zone] ?? "—"} · ${fmt(o.distance_km, " km")} · ${o.hour} h`)))).reverse());
+  const done = Object.values(predictions).filter(p => !p.error);
+  const yes = done.filter(p => p.decision === "oui").length;
+  $("tally").replaceChildren(...(done.length ? [el("b", {}, String(done.length)), done.length > 1 ? " traitées · " : " traitée · ", el("b", {}, String(yes)), yes > 1 ? " éligibles en express" : " éligible en express"] : []));
+}
+
+function renderLabel(order) {
+  const p = predictions[order.order_id];
+  const verdict = !p ? el("div", {className: "stamp wait"}, el("small", {}, "EXPRESS"), el("b", {}, "…"))
+    : p.error ? el("div", {className: "stamp wait"}, el("small", {}, "EXPRESS"), el("b", {}, "?"))
+    : el("div", {className: "stamp " + p.decision}, el("small", {}, "EXPRESS"), el("b", {}, p.decision.toUpperCase()));
+  const pct = p && !p.error ? Math.round(p.probability * 100) : null;
+  const gauge = p?.error ? el("p", {className: "msg err"}, "Prédiction impossible : " + p.error)
+    : el("div", {className: "gauge"},
+      el("div", {className: "row"}, el("span", {}, "Probabilité d'éligibilité"), el("b", {}, pct == null ? "…" : pct + "\u202f%")),
+      el("div", {className: "track"}, el("div", {className: "fill " + (p?.decision ?? ""), style: `width:${pct ?? 0}%`}), el("div", {className: "threshold", title: "Seuil de décision : 50 %"})),
+      el("div", {className: "scale"}, el("span", {}, "0 %"), el("span", {}, "seuil 50 %"), el("span", {}, "100 %")));
+  const date = order.order_date ? new Date(order.order_date + "T00:00").toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long", year: "numeric"}) : "date inconnue";
+  $("label").replaceChildren(
+    el("div", {className: "top"}, el("div", {}, el("div", {className: "id mono"}, order.order_id), el("div", {className: "when"}, `${date}, ${order.hour} h`)), verdict),
+    gauge,
+    el("div", {className: "groups"}, ...GROUPS.map(([title, rows]) => el("div", {}, el("h3", {}, title),
+      el("dl", {}, ...rows.flatMap(([k, f]) => [el("dt", {}, k), el("dd", {}, f(order))]))))),
+    el("p", {className: "model"}, p && !p.error ? `Modèle ${p.model_version}, prédiction en ${fmt(p.latency_ms, " ms", 1)}` : ""));
+}
+
+function updateNav() {
+  $("prev").disabled = current <= 0;
+  $("next").disabled = current < 0 || current >= orders.length - 1;
+  $("pos").textContent = current >= 0 ? `${current + 1} sur ${orders.length}` : "";
+}
+
+async function predict(order) {
+  if (predictions[order.order_id]) return;
+  try {
+    const r = await fetch(`api/orders/${encodeURIComponent(order.order_id)}/prediction`);
+    const body = await r.json().catch(() => ({}));
+    predictions[order.order_id] = r.ok ? body : {error: body.detail || "erreur " + r.status};
+  } catch (e) {
+    predictions[order.order_id] = {error: "API injoignable"};
+  }
+}
+
+async function select(index, manual = false) {
+  if (index < 0 || index >= orders.length) return;
+  if (manual) $("follow").checked = index === orders.length - 1;
+  current = index;
+  const order = orders[index];
+  renderList(); renderLabel(order); updateNav();
+  await predict(order);
+  if (orders[current] === order) renderLabel(order);
+  renderList();
 }
 
 async function poll() {
   try {
-    const response = await fetch("api/orders");
-    if (!response.ok) throw new Error(response.status);
+    const r = await fetch("api/orders");
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "erreur " + r.status);
     const known = new Set(orders.map(o => o.order_id));
-    const fresh = (await response.json()).filter(o => !known.has(o.order_id));
+    const fresh = (await r.json()).filter(o => !known.has(o.order_id));
     orders.push(...fresh);
-    $("status").textContent = `${orders.length} commandes · mise à jour ${new Date().toLocaleTimeString()}`;
-    renderList(new Set(fresh.map(o => o.order_id)));
-    if (current < 0 && orders.length) select(0);
-    updateNext();
-  } catch (error) {
-    $("status").textContent = "Lecture des commandes impossible (" + error.message + "), nouvel essai…";
+    const drop = Math.max(0, orders.length - MAX_ORDERS);
+    if (drop) { orders.splice(0, drop); current = Math.max(-1, current - drop); }
+    $("status").className = "";
+    $("status-text").textContent = `${orders.length} commandes · mise à jour ${new Date().toLocaleTimeString("fr-FR")}`;
+    if (fresh.length && ($("follow").checked || current < 0)) select(orders.length - 1);
+    else renderList(new Set(fresh.map(o => o.order_id)));
+    updateNav();
+  } catch (e) {
+    $("status").className = "down";
+    $("status-text").textContent = `Commandes indisponibles (${e.message}), nouvel essai dans 5 s`;
   }
 }
 
-function renderList(fresh = new Set()) {
-  const list = $("orders");
-  list.replaceChildren(...orders.map((o, i) => {
-    const d = decisions[o.order_id];
-    return el("li", {
-      className: [i === current && "current", d && "done", fresh.has(o.order_id) && "new"].filter(Boolean).join(" "),
-      onclick: () => select(i),
-    },
-      el("span", {}, o.order_id, el("br"), el("small", {}, `${o.delivery_zone} · ${o.distance_km} km`)),
-      d ? el("span", { className: "tag " + d }, d.toUpperCase()) : el("span"));
-  }).reverse());   // la plus récente en haut
-}
-
-async function select(index) {
-  current = index;
-  renderList();
-  updateNext();
-  const order = orders[index];
-  $("detail").replaceChildren(el("p", { className: "muted" }, "Prédiction de " + order.order_id + "…"));
-  try {
-    const response = await fetch(`api/orders/${encodeURIComponent(order.order_id)}/prediction`);
-    if (!response.ok) throw new Error((await response.json()).detail || response.status);
-    const p = await response.json();
-    if (orders[current] !== order) return;   // l'opérateur est déjà passé à une autre commande
-    decisions[order.order_id] = p.decision;
-    renderList();
-    $("detail").replaceChildren(
-      el("h3", {}, order.order_id),
-      el("div", { className: "verdict" },
-        el("div", { className: "badge " + p.decision }, p.decision.toUpperCase()),
-        el("div", {},
-          el("div", {}, "Probabilité express : ", el("b", {}, Math.round(p.probability * 100) + " %")),
-          el("div", { className: "bar" }, el("div", { style: `width:${p.probability * 100}%` })),
-          el("small", { className: "muted" }, "Modèle " + p.model_version))),
-      el("dl", {}, ...FIELDS.flatMap(([key, label, fmt]) =>
-        [el("dt", {}, label), el("dd", {}, fmt ? fmt(p.order[key]) : String(p.order[key]))])));
-  } catch (error) {
-    $("detail").replaceChildren(el("p", {}, "Prédiction impossible : " + error.message));
-  }
-}
-
-function updateNext() {
-  const last = current >= orders.length - 1;
-  $("next").disabled = current < 0 || last;
-  $("next").textContent = last && current >= 0 ? "En attente de la prochaine commande…" : "Suivant →";
-  $("position").textContent = current >= 0 ? `${current + 1} / ${orders.length}` : "";
-}
-
-$("next").onclick = () => select(current + 1);
+$("prev").onclick = () => select(current - 1, true);
+$("next").onclick = () => select(current + 1, true);
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input")) return;
+  if (e.key === "ArrowLeft") select(current - 1, true);
+  if (e.key === "ArrowRight") select(current + 1, true);
+});
 poll();
 setInterval(poll, 5000);
+}
 </script>
 </body>
 </html>
