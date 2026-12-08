@@ -166,6 +166,8 @@ une fois le pipeline au vert, ADR : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 | [ADR-0004](docs/adr/ADR-0004-cloud-on-premise-local.pdf) | Cloud, on-premise ou local | Cloud IaaS pour test et prod, local pour le dev |
 | [ADR-0005](docs/adr/ADR-0005-strategie-deploiement.pdf) | Stratégie de déploiement | Rolling update de Coolify ; retour arrière par tag d'image GHCR `sha-<commit>` |
 | [ADR-0006](docs/adr/ADR-0006-securisation.pdf) | Sécurisation | Défense en profondeur, clé d'API sur `/v1/*` |
+| [ADR-0007](docs/adr/ADR-0007-source-donnees-erp.pdf) | Source des données ERP | Commandes de l'ERP intégrées depuis PostgreSQL, MongoDB non déployé |
+| [ADR-0008](docs/adr/ADR-0008-monitoring-metriques.pdf) | Monitoring | Traceway auto-hébergé (DuckDB), tout en OpenTelemetry ; métriques ML et dérive calculées par nous |
 
 ## Configuration
 
