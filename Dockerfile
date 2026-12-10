@@ -19,7 +19,7 @@ ARG PYTHON_IMAGE=python:3.12.15-slim-trixie@sha256:a0f57064cbdcd6285fa45f51237ab
 FROM ${PYTHON_IMAGE} AS base
 
 RUN apt-get update \
-    && apt-get install -y --only-upgrade apt zlib1g libssl3t64 openssl openssl-provider-legacy libzstd1 \
+    && apt-get install -y --only-upgrade apt zlib1g libc6 libc-bin libssl3t64 openssl openssl-provider-legacy libzstd1 \
     && rm -rf /var/lib/apt/lists/*
 
 # OpenTelemetry vers Traceway (ADR-0008 à 0010), éteint par défaut : en production, Coolify
