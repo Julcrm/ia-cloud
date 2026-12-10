@@ -8,7 +8,7 @@
 
 ### Flux des données et du modèle
 
-[![Flux des données et du modèle](docs/images/flux-donnees.svg)](docs/images/flux-donnees.svg)
+<p align="center"><a href="docs/images/flux-donnees.svg"><img src="docs/images/flux-donnees.svg" alt="Flux des données et du modèle" width="480"></a></p>
 
 La cible est simulée par la règle métier (ADR-0007) : l'entraînement la recalcule sur les
 commandes de DuckLake, et `monitor_model` mesure chaque nuit le F1 et la dérive (PSI) du
@@ -16,7 +16,7 @@ modèle en service sur les commandes des dernières 24 h (ADR-0011).
 
 ### Intégration et déploiement continus (GitHub Actions)
 
-[![CI/CD GitHub Actions](docs/images/ci-cd.svg)](docs/images/ci-cd.svg)
+<p align="center"><a href="docs/images/ci-cd.svg"><img src="docs/images/ci-cd.svg" alt="CI/CD GitHub Actions" width="310"></a></p>
 
 Une pull request ne fait que tester et construire les images ; un push sur `dev` les publie
 aussi ; seul un push sur `main` (fusion d'une release) déploie. Les actions sont figées par
