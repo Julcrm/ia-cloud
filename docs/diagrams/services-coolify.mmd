@@ -1,0 +1,54 @@
+---
+config:
+  layout: elk
+---
+flowchart TB
+    gh["GitHub Actions<br/>tests, Trivy, images GHCR"]
+
+    subgraph projet["Apps Coolify du projet"]
+        uiapp["delivery-ui<br/>Docker Image, exposée sur Internet"]
+        apiapp["ia-cloud-api<br/>Docker Image, rolling update"]
+        subgraph erp["erp (compose)"]
+            simu["erp-simulator"]
+            pgsink["erp-postgres-sink"]
+        end
+        subgraph jobs["ia-cloud-jobs (compose)"]
+            dlsink["erp-ducklake-sink"]
+            dag["ia-cloud-dagster<br/>code server gRPC :4000"]
+        end
+    end
+
+    subgraph partages["Services partagés du VPS"]
+        rp[("Redpanda<br/>topic erp.orders")]
+        dws["dagster-workspace<br/>webserver + daemon"]
+        subgraph stockage["Stockage"]
+            pg[("PostgreSQL<br/>ERP, catalogue DuckLake, Dagster")]
+            garage[("Garage S3<br/>Parquet, modèles")]
+        end
+        tw["Traceway<br/>reçoit l'OTLP de toutes les apps"]
+    end
+
+    gh -->|"Tailscale : deploy, tag sha-commit"| projet
+    uiapp -->|API_KEY| apiapp
+    uiapp -->|démo| simu
+    simu --> rp
+    rp --> pgsink & dlsink
+    pgsink --> pg
+    dws -->|gRPC| dag
+    dlsink & dag & apiapp --> stockage
+
+    classDef store fill:#e8f1fb,stroke:#4a7fc1,color:#1d3557
+    classDef app fill:#e9f6ee,stroke:#3c9a5f,color:#1b4332
+    classDef job fill:#fff4e0,stroke:#d08a1c,color:#5c3d00
+    classDef obs fill:#f3eafa,stroke:#8a5cc2,color:#3c1f63
+    classDef tool fill:#f2f2f2,stroke:#8a8a8a,color:#333
+    class pg,garage,rp store
+    class apiapp,uiapp app
+    class dag,dlsink,simu,pgsink,dws job
+    class tw obs
+    class gh tool
+    style projet fill:#fbfdfb,stroke:#9cc9a8
+    style partages fill:#f8fbfe,stroke:#9bb8de
+    style stockage fill:#f0f6fd,stroke:#9bb8de
+    style jobs fill:#fffaf0,stroke:#e3b86b
+    style erp fill:#fffaf0,stroke:#e3b86b
