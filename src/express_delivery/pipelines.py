@@ -11,6 +11,7 @@ from express_delivery.abstractions.orders_source import OrdersSource
 from express_delivery.abstractions.predictions_writer import PredictionsWriter
 from express_delivery.config import FEATURE_COLUMNS, RANDOM_STATE
 from express_delivery.domain.data_quality import DataCleaner, DataValidator
+from express_delivery.domain.monitoring import build_reference
 from express_delivery.domain.prediction import BatchPredictor
 from express_delivery.domain.training import (
     FeatureSelector,
@@ -69,6 +70,8 @@ class TrainingPipeline:
         model_card = self.model_card_builder.build(
             metrics, X_train, X_test, self.orders_source.describe()
         )
+        # Référence de la dérive en production, enregistrée avec le modèle (ADR-0011).
+        model_card["reference"] = build_reference(X_train, y_train)
 
         # Garde-fou : on ne remplace pas le modèle en service par un moins bon, comparés
         # sur le même jeu de test (des F1 calculés sur des données différentes ne se comparent pas).
