@@ -77,7 +77,6 @@ vulnérabilités sont au vert.
 | Image | Fusion dans `dev` | Fusion dans `main` |
 |-------|-------------------|--------------------|
 | `ghcr.io/julcrm/ia-cloud-api` | `dev`, `sha-<commit>` | `main`, `latest`, `sha-<commit>` |
-| `ghcr.io/julcrm/ia-cloud-train` | `dev`, `sha-<commit>` | `main`, `latest`, `sha-<commit>` |
 
 ```bash
 docker pull ghcr.io/julcrm/ia-cloud-api:latest

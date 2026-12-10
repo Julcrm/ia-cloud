@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# Trois images depuis ce fichier (ADR-0005 : une appli Coolify « Dockerfile » chacune) :
+# Images publiées depuis ce fichier (ADR-0005) :
 #   docker build --target api   -t ia-cloud-api .     API, cible par défaut
-#   docker build --target train -t ia-cloud-train .   entraînement, lancé à la demande
 #   docker build --target orchestrator -t ia-cloud-orchestrator .   code server Dagster (réentraînement)
 #   docker build --target ingest -t ia-cloud-ingest .   consumer Redpanda erp.orders -> DuckLake
 #   docker build --target ui     -t ia-cloud-ui .       IHM publique, client de l'API
@@ -63,6 +62,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 
 # ── Entraînement : dépendances de l'API + mlflow ──
+# Base du modèle de l'image API et du code server Dagster ; plus publiée seule (Dagster entraîne en prod).
 # L'utilisateur app peut créer ses sorties dans /app (artifacts/, mlruns/, mlflow.db),
 # mais pas modifier le .venv ni les sources, qui restent à root.
 FROM builder AS train
