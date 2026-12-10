@@ -111,8 +111,10 @@ EXPOSE 4000
 
 # Version de l'image dans les traces (comparaison entre versions dans Traceway).
 ARG APP_VERSION=dev
+# Métriques ML (ADR-0011) : seul ce service en envoie, en jauges.
 ENV OTEL_SERVICE_NAME=ia-cloud-dagster \
-    OTEL_RESOURCE_ATTRIBUTES=service.version=${APP_VERSION}
+    OTEL_RESOURCE_ATTRIBUTES=service.version=${APP_VERSION} \
+    OTEL_METRICS_EXPORTER=otlp
 
 CMD ["opentelemetry-instrument", "dagster", "api", "grpc", "-h", "0.0.0.0", "-p", "4000", "-m", "express_delivery.orchestration.definitions"]
 
