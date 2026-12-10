@@ -217,6 +217,7 @@ une fois le pipeline au vert, ADR : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 | [ADR-0009](docs/adr/ADR-0009-monitoring-traces.pdf) | Monitoring des traces | OpenTelemetry automatique + spans manuels sur les étapes métier, vers Traceway |
 | [ADR-0010](docs/adr/ADR-0010-monitoring-logs.pdf) | Monitoring des logs | `logging` Python envoyé en OpenTelemetry, relié aux traces |
 | [ADR-0011](docs/adr/ADR-0011-monitoring-performance-ml.pdf) | Performance du modèle | Métriques d'entraînement, dérive (PSI) et F1 récent calculés dans Dagster, alertes Traceway |
+| [ADR-0013](docs/adr/ADR-0013-donnees-personnelles.pdf) | Données personnelles | Minimisation dès la conception : aucun identifiant direct, `order_id` pseudonyme, conservation 30 jours, hébergement UE sans tiers |
 
 ## Configuration
 
