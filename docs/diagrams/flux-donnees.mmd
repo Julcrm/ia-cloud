@@ -1,0 +1,31 @@
+flowchart TB
+    sim["Simulateur ERP<br/>historique + démos"]
+    topic[("Redpanda<br/>topic erp.orders")]
+    erpdb[("PostgreSQL<br/>base ERP")]
+    lake[("DuckLake<br/>catalogue PostgreSQL<br/>Parquet sur Garage")]
+    models[("Garage S3<br/>models/ + current.json")]
+    dagster["Dagster<br/>retrain_model 3 h<br/>monitor_model 3 h 30<br/>purge_erp_orders 4 h"]
+    api["API FastAPI<br/>/v1/predictions<br/>/v1/erp-orders"]
+    ui["IHM publique"]
+    traceway["Traceway<br/>traces, logs,<br/>métriques ML"]
+
+    sim -->|commandes JSON| topic
+    topic -->|erp-postgres-sink| erpdb
+    topic -->|erp-ducklake-sink| lake
+    lake -->|entraînement, suivi| dagster
+    dagster -->|modèle publié si F1 ≥ modèle en service| models
+    models -->|rechargement à chaud| api
+    lake -->|dernières commandes| api
+    ui -->|API_KEY| api
+    ui -->|bouton démo| sim
+    api & ui & dagster -. OpenTelemetry .-> traceway
+
+    classDef store fill:#e8f1fb,stroke:#4a7fc1,color:#1d3557
+    classDef app fill:#e9f6ee,stroke:#3c9a5f,color:#1b4332
+    classDef job fill:#fff4e0,stroke:#d08a1c,color:#5c3d00
+    classDef obs fill:#f3eafa,stroke:#8a5cc2,color:#3c1f63
+    classDef tool fill:#f2f2f2,stroke:#8a8a8a,color:#333
+    class topic,erpdb,lake,models store
+    class api,ui app
+    class sim,dagster job
+    class traceway obs

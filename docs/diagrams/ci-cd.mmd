@@ -1,0 +1,26 @@
+flowchart TB
+    feat["feature/*"] -->|pull request| dev["dev"]
+    bot["Dependabot<br/>uv, actions, Docker, chaque semaine"] -->|pull request| dev
+    dev -->|pull request de release| main["main"]
+
+    subgraph ci["Workflow CI : pull request et push sur dev, main"]
+        direction TB
+        tests["Lint, tests et contrat<br/>ruff, pytest, openapi.yml"]
+        docker["Images Docker<br/>build api, orchestrator, ingest, ui<br/>démarrage durci, analyse Trivy"]
+        publish["Publication sur GHCR<br/>tags branche, sha-commit, latest"]
+        deploy["Déploiement Coolify<br/>via Tailscale (OIDC)"]
+        tests --> docker
+        docker -->|push seulement| publish
+        publish -->|push sur main seulement| deploy
+    end
+
+    dev & main -.-> ci
+    deploy -->|"rolling update, tag sha-commit"| apps["ia-cloud-api · delivery-ui · ia-cloud-jobs"]
+
+    classDef app fill:#e9f6ee,stroke:#3c9a5f,color:#1b4332
+    classDef job fill:#fff4e0,stroke:#d08a1c,color:#5c3d00
+    classDef tool fill:#f2f2f2,stroke:#8a8a8a,color:#333
+    class feat,dev,main,bot,tests,docker,publish tool
+    class deploy job
+    class apps app
+    style ci fill:#fafafa,stroke:#bbb
