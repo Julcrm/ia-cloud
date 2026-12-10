@@ -19,12 +19,13 @@ ARG PYTHON_IMAGE=python:3.12.15-slim-trixie@sha256:a0f57064cbdcd6285fa45f51237ab
 FROM ${PYTHON_IMAGE} AS base
 
 RUN apt-get update \
-    && apt-get install -y --only-upgrade apt zlib1g libssl3t64 openssl openssl-provider-legacy libzstd1 \
+    && apt-get install -y --only-upgrade apt zlib1g libc6 libc-bin libssl3t64 openssl openssl-provider-legacy libzstd1 \
     && rm -rf /var/lib/apt/lists/*
 
 # OpenTelemetry vers Traceway (ADR-0008 à 0010), éteint par défaut : en production, Coolify
 # fixe OTEL_SDK_DISABLED=false et OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <jeton>.
 # Pas de métriques HTTP automatiques : Traceway calcule latence et débit à partir des traces.
+# Routes /health* (healthchecks Docker et Coolify) non tracées : bruit dans les endpoints et la latence.
 ENV OTEL_SDK_DISABLED=true \
     OTEL_EXPORTER_OTLP_ENDPOINT=http://traceway/api/otel \
     OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \
@@ -32,7 +33,8 @@ ENV OTEL_SDK_DISABLED=true \
     OTEL_LOGS_EXPORTER=otlp \
     OTEL_METRICS_EXPORTER=none \
     OTEL_PYTHON_LOG_CORRELATION=true \
-    OTEL_PYTHON_LOG_LEVEL=info
+    OTEL_PYTHON_LOG_LEVEL=info \
+    OTEL_PYTHON_FASTAPI_EXCLUDED_URLS=/health
 
 
 # ── Dépendances de l'API et package, installés dans /app/.venv (sans mlflow) ──
