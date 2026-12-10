@@ -8,29 +8,7 @@
 
 ### Flux des données et du modèle
 
-```mermaid
-flowchart LR
-    sim["Simulateur ERP<br/>historique + démos"]
-    topic[("Redpanda<br/>topic erp.orders")]
-    erpdb[("PostgreSQL<br/>base ERP")]
-    lake[("DuckLake<br/>catalogue PostgreSQL<br/>Parquet sur Garage")]
-    models[("Garage S3<br/>models/ + current.json")]
-    dagster["Dagster<br/>retrain_model 3 h<br/>monitor_model 3 h 30<br/>purge_erp_orders 4 h"]
-    api["API FastAPI<br/>/v1/predictions<br/>/v1/erp-orders"]
-    ui["IHM publique"]
-    traceway["Traceway<br/>traces, logs,<br/>métriques ML"]
-
-    sim -->|commandes JSON| topic
-    topic -->|erp-postgres-sink| erpdb
-    topic -->|erp-ducklake-sink| lake
-    lake -->|entraînement, suivi| dagster
-    dagster -->|modèle publié si F1 ≥ modèle en service| models
-    models -->|rechargement à chaud| api
-    lake -->|dernières commandes| api
-    ui -->|API_KEY| api
-    ui -->|bouton démo| sim
-    api & ui & dagster -. OpenTelemetry .-> traceway
-```
+[![Flux des données et du modèle](docs/images/flux-donnees.svg)](docs/images/flux-donnees.svg)
 
 La cible est simulée par la règle métier (ADR-0007) : l'entraînement la recalcule sur les
 commandes de DuckLake, et `monitor_model` mesure chaque nuit le F1 et la dérive (PSI) du
@@ -38,25 +16,7 @@ modèle en service sur les commandes des dernières 24 h (ADR-0011).
 
 ### Intégration et déploiement continus (GitHub Actions)
 
-```mermaid
-flowchart LR
-    feat["feature/*"] -->|pull request| dev["dev"]
-    bot["Dependabot<br/>uv, actions, Docker<br/>chaque semaine"] -->|pull request| dev
-    dev -->|pull request de release| main["main"]
-
-    subgraph ci["Workflow CI (pull request et push sur dev, main)"]
-        tests["Lint, tests et contrat<br/>ruff, pytest, openapi.yml"]
-        docker["Images Docker<br/>build api, orchestrator, ingest, ui<br/>démarrage durci, Trivy"]
-        publish["Publication GHCR<br/>tags branche, sha-commit, latest"]
-        deploy["Déploiement Coolify<br/>via Tailscale (OIDC)"]
-        tests --> docker
-        docker -->|push seulement| publish
-        publish -->|push sur main seulement| deploy
-    end
-
-    dev & main -.-> tests
-    deploy -->|"rolling update, tag sha-commit"| apps["ia-cloud-api, delivery-ui,<br/>ia-cloud-jobs"]
-```
+[![CI/CD GitHub Actions](docs/images/ci-cd.svg)](docs/images/ci-cd.svg)
 
 Une pull request ne fait que tester et construire les images ; un push sur `dev` les publie
 aussi ; seul un push sur `main` (fusion d'une release) déploie. Les actions sont figées par
@@ -64,47 +24,20 @@ SHA de commit.
 
 ### Services dans Coolify (VPS)
 
-```mermaid
-flowchart TB
-    gh["GitHub Actions<br/>tests, Trivy, images GHCR"]
-
-    subgraph projet["Apps du projet"]
-        apiapp["ia-cloud-api<br/>Docker Image, rolling update"]
-        uiapp["delivery-ui<br/>Docker Image, exposée sur Internet"]
-        subgraph jobs["ia-cloud-jobs (compose)"]
-            dag["ia-cloud-dagster<br/>code server gRPC :4000"]
-            dlsink["erp-ducklake-sink"]
-        end
-        subgraph erp["erp (compose)"]
-            simu["erp-simulator"]
-            pgsink["erp-postgres-sink"]
-        end
-    end
-
-    subgraph partages["Services partagés du VPS"]
-        pg[("PostgreSQL")]
-        garage[("Garage S3")]
-        rp[("Redpanda")]
-        dws["dagster-workspace<br/>webserver + daemon"]
-        tw["Traceway"]
-    end
-
-    gh -->|"Tailscale : deploy, tag sha-commit"| apiapp & jobs
-    gh -->|deploy| uiapp
-    dws -->|gRPC| dag
-    uiapp --> apiapp
-    uiapp --> simu
-    simu --> rp
-    rp --> dlsink & pgsink
-    pgsink --> pg
-    dlsink & dag & apiapp --> pg & garage
-    apiapp & uiapp & jobs -. OTLP .-> tw
-```
+[![Services dans Coolify](docs/images/services-coolify.svg)](docs/images/services-coolify.svg)
 
 Chaque push sur `main` publie les images `sha-<commit>` et redéploie les apps (ADR-0005) ;
-l'API seule est une app « Docker Image », le seul type où Coolify fait un rolling update
-piloté par `/health/ready`. En local, le catalogue DuckLake et les fichiers Parquet restent
+l'API et l'IHM sont des apps « Docker Image », le seul type où Coolify fait un rolling update
+(piloté par `/health/ready` pour l'API). En local, le catalogue DuckLake et les fichiers Parquet restent
 dans `data/`.
+
+Couleurs : bleu = stockage, vert = applications, orange = traitements et flux, violet =
+observabilité, gris = outils. Sources Mermaid dans [`docs/diagrams/`](docs/diagrams/) ; après
+une modification, régénérer le SVG :
+
+```bash
+npx -y @mermaid-js/mermaid-cli@11 -i docs/diagrams/ci-cd.mmd -o docs/images/ci-cd.svg -b white
+```
 
 ---
 
@@ -203,6 +136,10 @@ curl -X POST http://localhost:8000/v1/predictions \
 
 ## Mini IHM
 
+**En ligne : https://delivery-ui.159.195.81.178.sslip.io**
+
+![IHM : commandes reçues et décision du modèle](docs/images/ihm.png)
+
 IHM publique (`src/express_delivery/ui/`, image `ghcr.io/julcrm/ia-cloud-ui`, app Coolify
 « Docker Image » à part) : les commandes de l'ERP qui arrivent et la prédiction OUI/NON du modèle
 en service. Simple client de l'API : elle lit `GET /v1/erp-orders` et prédit par
@@ -221,6 +158,20 @@ et dans la base ERP (consumer `erp-postgres-sink`). Le topic `erp.orders` garde 
 ```bash
 API_URL=http://localhost:8000 API_KEY=<clé> uv run uvicorn --factory express_delivery.ui.app:from_env --port 8001
 ```
+
+## Observabilité (Traceway)
+
+Traces, logs et métriques ML partent en OpenTelemetry vers Traceway, auto-hébergé sur le VPS
+(ADR-0008 à 0011). Une ligne par route paramétrée, de l'IHM jusqu'à l'API :
+
+![Traceway : endpoints de l'IHM et de l'API](docs/images/traceway-endpoints.png)
+
+Logs de tous les services, reliés à leur trace (ici les lots du consumer `erp.orders`) :
+
+![Traceway : logs](docs/images/traceway-logs.png)
+
+Le dashboard « Modèle » suit chaque nuit le F1 en production, la dérive (PSI) par variable,
+l'âge du modèle et les réentraînements (`ml.*`, job `monitor_model`).
 
 ## Contribuer
 
