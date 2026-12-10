@@ -69,6 +69,21 @@ class DuckLakeOrdersSource(OrdersSource):
         return orders
 
 
+def recent_erp_orders(hours, connect=connect_lake):
+    """Commandes arrivées dans DuckLake ces dernières heures, dans le vocabulaire du modèle,
+    avec la cible recalculée par la règle métier (suivi du modèle, ADR-0011)."""
+    connection = connect()
+    try:
+        orders = connection.execute(
+            "SELECT * EXCLUDE (ingested_at) FROM lake.erp_orders "
+            "WHERE ingested_at >= now()::TIMESTAMP - to_hours(?) ORDER BY order_id",
+            [hours],
+        ).df()
+    finally:
+        connection.close()
+    return orders if orders.empty else DuckLakeOrdersSource.to_model_orders(orders)
+
+
 def latest_erp_orders(limit, connect=connect_lake):
     """Dernières commandes de l'ERP, de la plus ancienne à la plus récente, dans le vocabulaire
     du modèle et sans la cible simulée (route GET /v1/erp-orders de l'API)."""
