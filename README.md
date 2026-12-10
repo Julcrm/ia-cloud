@@ -2,28 +2,109 @@
 
 > Prédire si une commande peut être livrée dans la journée.
 
-**Stack** : Python 3.12 · uv · scikit-learn · MLflow · FastAPI · DuckDB / DuckLake
+**Stack** : Python 3.12 · uv · scikit-learn · MLflow · FastAPI · DuckDB / DuckLake · Redpanda · Dagster · OpenTelemetry (Traceway) · Coolify
 
 ## Architecture
 
-```
-Commandes synthétiques
-        ↓
-Entraînement — scikit-learn + MLflow
-        ↓
-Artefacts — modèle, variables, métriques, model card
-        ↓
-FastAPI — 
-        ↓                                        ↓
-Prédiction                                       Collecte
-POST /v1/predictions · GET /v1/model             POST /v1/orders · GET /v1/orders/{order_id}
-                                                 ↓
-                                                 DuckLake — Parquet sur Garage (S3),
-                                                 catalogue PostgreSQL
+### Flux des données et du modèle
+
+```mermaid
+flowchart LR
+    sim["Simulateur ERP<br/>historique + démos"]
+    topic[("Redpanda<br/>topic erp.orders")]
+    erpdb[("PostgreSQL<br/>base ERP")]
+    lake[("DuckLake<br/>catalogue PostgreSQL<br/>Parquet sur Garage")]
+    models[("Garage S3<br/>models/ + current.json")]
+    dagster["Dagster<br/>retrain_model 3 h<br/>monitor_model 3 h 30<br/>purge_erp_orders 4 h"]
+    api["API FastAPI<br/>/v1/predictions<br/>/v1/erp-orders"]
+    ui["IHM publique"]
+    traceway["Traceway<br/>traces, logs,<br/>métriques ML"]
+
+    sim -->|commandes JSON| topic
+    topic -->|erp-postgres-sink| erpdb
+    topic -->|erp-ducklake-sink| lake
+    lake -->|entraînement, suivi| dagster
+    dagster -->|modèle publié si F1 ≥ modèle en service| models
+    models -->|rechargement à chaud| api
+    lake -->|dernières commandes| api
+    ui -->|API_KEY| api
+    ui -->|bouton démo| sim
+    api & ui & dagster -. OpenTelemetry .-> traceway
 ```
 
-Image Docker déployée sur un VPS netcup par **Coolify**, en rolling update piloté par
-`/health/ready`. En local, le catalogue DuckLake et les fichiers Parquet restent dans `data/`.
+La cible est simulée par la règle métier (ADR-0007) : l'entraînement la recalcule sur les
+commandes de DuckLake, et `monitor_model` mesure chaque nuit le F1 et la dérive (PSI) du
+modèle en service sur les commandes des dernières 24 h (ADR-0011).
+
+### Intégration et déploiement continus (GitHub Actions)
+
+```mermaid
+flowchart LR
+    feat["feature/*"] -->|pull request| dev["dev"]
+    bot["Dependabot<br/>uv, actions, Docker<br/>chaque semaine"] -->|pull request| dev
+    dev -->|pull request de release| main["main"]
+
+    subgraph ci["Workflow CI (pull request et push sur dev, main)"]
+        tests["Lint, tests et contrat<br/>ruff, pytest, openapi.yml"]
+        docker["Images Docker<br/>build api, orchestrator, ingest, ui<br/>démarrage durci, Trivy"]
+        publish["Publication GHCR<br/>tags branche, sha-commit, latest"]
+        deploy["Déploiement Coolify<br/>via Tailscale (OIDC)"]
+        tests --> docker
+        docker -->|push seulement| publish
+        publish -->|push sur main seulement| deploy
+    end
+
+    dev & main -.-> tests
+    deploy -->|"rolling update, tag sha-commit"| apps["ia-cloud-api, delivery-ui,<br/>ia-cloud-jobs"]
+```
+
+Une pull request ne fait que tester et construire les images ; un push sur `dev` les publie
+aussi ; seul un push sur `main` (fusion d'une release) déploie. Les actions sont figées par
+SHA de commit.
+
+### Services dans Coolify (VPS)
+
+```mermaid
+flowchart TB
+    gh["GitHub Actions<br/>tests, Trivy, images GHCR"]
+
+    subgraph projet["Apps du projet"]
+        apiapp["ia-cloud-api<br/>Docker Image, rolling update"]
+        uiapp["delivery-ui<br/>Docker Image, exposée sur Internet"]
+        subgraph jobs["ia-cloud-jobs (compose)"]
+            dag["ia-cloud-dagster<br/>code server gRPC :4000"]
+            dlsink["erp-ducklake-sink"]
+        end
+        subgraph erp["erp (compose)"]
+            simu["erp-simulator"]
+            pgsink["erp-postgres-sink"]
+        end
+    end
+
+    subgraph partages["Services partagés du VPS"]
+        pg[("PostgreSQL")]
+        garage[("Garage S3")]
+        rp[("Redpanda")]
+        dws["dagster-workspace<br/>webserver + daemon"]
+        tw["Traceway"]
+    end
+
+    gh -->|"Tailscale : deploy, tag sha-commit"| apiapp & jobs
+    gh -->|deploy| uiapp
+    dws -->|gRPC| dag
+    uiapp --> apiapp
+    uiapp --> simu
+    simu --> rp
+    rp --> dlsink & pgsink
+    pgsink --> pg
+    dlsink & dag & apiapp --> pg & garage
+    apiapp & uiapp & jobs -. OTLP .-> tw
+```
+
+Chaque push sur `main` publie les images `sha-<commit>` et redéploie les apps (ADR-0005) ;
+l'API seule est une app « Docker Image », le seul type où Coolify fait un rolling update
+piloté par `/health/ready`. En local, le catalogue DuckLake et les fichiers Parquet restent
+dans `data/`.
 
 ---
 
@@ -70,13 +151,19 @@ artifacts/
 
 ## Images publiées
 
-Le pipeline publie les deux images sur le registre GitHub (GHCR) après chaque fusion,
+Le pipeline publie quatre images sur le registre GitHub (GHCR) après chaque fusion,
 jamais sur une pull request, et seulement si les tests, le démarrage et l'analyse de
 vulnérabilités sont au vert.
 
-| Image | Fusion dans `dev` | Fusion dans `main` |
-|-------|-------------------|--------------------|
-| `ghcr.io/julcrm/ia-cloud-api` | `dev`, `sha-<commit>` | `main`, `latest`, `sha-<commit>` |
+| Image | Rôle |
+|-------|------|
+| `ghcr.io/julcrm/ia-cloud-api` | API FastAPI (modèle lu sur Garage en production) |
+| `ghcr.io/julcrm/ia-cloud-orchestrator` | Code server Dagster (réentraînement, suivi du modèle, rétention) |
+| `ghcr.io/julcrm/ia-cloud-ingest` | Consumer `erp.orders` → DuckLake |
+| `ghcr.io/julcrm/ia-cloud-ui` | IHM publique |
+
+Tags : `dev` et `sha-<commit>` après une fusion dans `dev` ; `main`, `latest` et
+`sha-<commit>` après une fusion dans `main`.
 
 ```bash
 docker pull ghcr.io/julcrm/ia-cloud-api:latest
@@ -195,7 +282,7 @@ une fois le pipeline au vert, ADR : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 Les images lancent leur processus avec `opentelemetry-instrument` : routes FastAPI, appels S3,
 logs reliés à leur trace, plus des spans sur les étapes métier (prédiction, écriture DuckLake,
 rechargement du modèle, étapes de l'entraînement). Les jobs Dagster et chaque lot du consumer ERP
-sont des tâches (`retrain_model`, `purge_erp_orders`, `erp-orders-batch`). Le service est nommé
+sont des tâches (`retrain_model`, `monitor_model`, `purge_erp_orders`, `erp-orders-batch`). Le service est nommé
 `ia-cloud-api`, `ia-cloud-ui`, `ia-cloud-dagster` ou `ia-cloud-erp-ingest`, avec la version
 `sha-<commit>` de l'image.
 
